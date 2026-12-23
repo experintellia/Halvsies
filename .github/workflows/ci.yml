@@ -50,7 +50,9 @@ jobs:
 
   # Chromium is Delta Chat's WebView on Android, WebKit its WKWebView on iOS.
   e2e:
-    runs-on: ubuntu-latest
+    # Pinned: ubuntu-latest is now 26.04, which this Playwright has no browser
+    # builds for. Unpin after updating @playwright/test to one that does.
+    runs-on: ubuntu-24.04
     # Reads the repo and uploads a report; it never comments on the PR.
     permissions:
       contents: read
