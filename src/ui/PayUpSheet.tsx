@@ -9,14 +9,14 @@
 // many methods the creditor has. It opens on the creditor's preferred method.
 import { useRef, useState } from "preact/hooks";
 import {
-  addSettlement,
   canSendToChat,
   getMember,
   getProfile,
   getSettings,
   now,
+  recordPayment,
 } from "../state/doc";
-import { newId, formatMoney, type Transfer } from "../state/model";
+import { formatMoney, type Transfer } from "../state/model";
 import { paymentMethodsFor, type PayMethod } from "../pay/links";
 import { epcReference } from "../pay/epcqr";
 import { bankQr } from "../pay/bankqr";
@@ -276,8 +276,7 @@ export function PayUpSheet({
 
   function record(): void {
     if (!isParty) return;
-    addSettlement({
-      id: newId(now()),
+    recordPayment({
       fromId: transfer.fromId,
       toId: transfer.toId,
       amountCents: transfer.amountCents,

@@ -5,6 +5,27 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- Recorded payments are listed on the Balances tab. Tap one to see when, how
+  and by whom it was recorded, and to delete it.
+
+### Changed
+
+- "Everyone in this chat can see your payment details" is shown before the
+  first detail is entered, not after.
+- Explanations, "Your share" and other small text are 14 px instead of 13 px,
+  and avatar colours are dark enough for their white initials (at least 4.5:1).
+
+### Fixed
+
+- Two people editing different fields of the same expense at the same time
+  both keep their change. If one changes the total while the other switches to
+  exact amounts, the amounts are scaled to the new total.
+- The same payment recorded by both sides while one is offline counts once.
+
 ## [0.3.0] — 2026-10-14
 
 ### Added

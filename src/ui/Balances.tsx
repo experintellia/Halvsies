@@ -21,6 +21,7 @@ import { Row } from "./components/Row";
 import { SplitMark } from "./components/SplitMark";
 import { TapButton } from "./components/TapButton";
 import { PayUpSheet } from "./PayUpSheet";
+import { Payments } from "./Payments";
 import { ProfileForm } from "./ProfileForm";
 import { SubPage } from "./components/SubPage";
 
@@ -111,18 +112,21 @@ export function Balances() {
 
   if (transfers.length === 0) {
     return (
-      <div className="empty">
-        <SplitMark />
-        <h2 className="empty-title">
-          {expenses.length === 0 ? "Nothing to settle" : "All square"}
-        </h2>
-        <p className="empty-text">
-          {expenses.length === 0
-            ? "Add an expense and who owes whom shows up here."
-            : "Nobody owes anybody."}
-        </p>
-        {sheet}
-      </div>
+      <>
+        <div className="empty">
+          <SplitMark />
+          <h2 className="empty-title">
+            {expenses.length === 0 ? "Nothing to settle" : "All square"}
+          </h2>
+          <p className="empty-text">
+            {expenses.length === 0
+              ? "Add an expense and who owes whom shows up here."
+              : "Nobody owes anybody."}
+          </p>
+          {sheet}
+        </div>
+        <Payments />
+      </>
     );
   }
 
@@ -283,6 +287,8 @@ export function Balances() {
           ? "1 payment settles the whole group."
           : `${transfers.length} payments settle the whole group.`}
       </p>
+
+      <Payments />
 
       {sheet}
     </section>

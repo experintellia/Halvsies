@@ -8,12 +8,20 @@ import { render } from "preact";
 import { App } from "../src/ui/App";
 import { ExpenseList, dayHeading } from "../src/ui/ExpenseList";
 import { ProfileForm } from "../src/ui/ProfileForm";
-import { addExpense, deleteExpense } from "../src/state/doc";
+import {
+  addExpense,
+  deleteExpense,
+  deleteSettlement,
+  listExpenses,
+  listSettlements,
+  recordPayment,
+  updateExpense,
+} from "../src/state/doc";
 import { PayUpSheet } from "../src/ui/PayUpSheet";
 import { Balances } from "../src/ui/Balances";
 import { MembersSheet } from "../src/ui/MembersSheet";
 import { ClaimPrompt } from "../src/ui/ClaimPrompt";
-import { initials } from "../src/ui/components/Avatar";
+import { avatarColor, initials } from "../src/ui/components/Avatar";
 import {
   addVirtualMember,
   getSettings,
@@ -141,6 +149,29 @@ describe("ExpenseList", () => {
     expect(buttonWith("Save")).not.toBeUndefined();
   });
 
+  it("saving an edit leaves alone what someone else changed meanwhile", async () => {
+    render(<ExpenseList />, host);
+    tap(host.querySelector(".row"));
+    await flush();
+    tap(buttonWith("Edit"));
+    await flush();
+    const title = host.querySelector<HTMLInputElement>(
+      'input[placeholder="e.g. Dinner"]',
+    )!;
+    title.value = "Dinner at Rosa's";
+    title.dispatchEvent(new Event("input", { bubbles: true }));
+    // Arrives while the form still shows €44.00.
+    updateExpense(EXPENSE.id, { amountCents: 5000 }, 1);
+    await flush();
+    tap(buttonWith("Save"));
+    await flush();
+
+    expect(listExpenses().find((e) => e.id === EXPENSE.id)).toMatchObject({
+      title: "Dinner at Rosa's",
+      amountCents: 5000,
+    });
+  });
+
   it("names the weekday, and never shifts the date by a timezone", () => {
     // Parsing "2026-05-06" with Date.parse gives UTC midnight, which prints as
     // Tuesday the 5th for everyone west of Greenwich.
@@ -191,6 +222,14 @@ describe("ExpenseList", () => {
 });
 
 describe("ProfileForm", () => {
+  it("says who can see the details before there are any, above the add button", () => {
+    render(<ProfileForm />, host);
+    const text = host.textContent ?? "";
+    const notice = text.indexOf("Everyone in this chat can see your payment");
+    expect(notice).toBeGreaterThan(-1);
+    expect(notice).toBeLessThan(text.indexOf("Add payment method"));
+  });
+
   it("starts collapsed: no method rows, an add button, and the note field", () => {
     render(<ProfileForm />, host);
     const text = host.textContent ?? "";
@@ -931,6 +970,55 @@ describe("Balances", () => {
   });
 });
 
+describe("Recorded payments", () => {
+  const pay = (createdBy: string): void =>
+    recordPayment({
+      fromId: "ben@example.org",
+      toId: "anna@example.org",
+      amountCents: 5000,
+      method: "PayPal",
+      date: "2026-08-01",
+      createdBy,
+    });
+  const deleteBtn = (): Element | undefined =>
+    Array.from(host.querySelectorAll(".sheet button")).find((b) =>
+      /delete/i.test(b.textContent ?? ""),
+    );
+  const open = async (as: string): Promise<void> => {
+    installWebxdc({ selfAddr: as, selfName: as });
+    render(<Balances />, host);
+    await flush();
+    tap(
+      Array.from(host.querySelectorAll(".row")).find((r) =>
+        r.textContent?.includes("paid"),
+      ),
+    );
+    await flush();
+  };
+  afterEach(() => {
+    render(null, host);
+    for (const s of listSettlements()) deleteSettlement(s.id);
+  });
+
+  it("lists a payment and deletes it on the second tap", async () => {
+    pay("anna@example.org");
+    // The test module has no host at load, so useSelfId stays undefined and
+    // the payment is between two people who don't use the app.
+    await open("anna@example.org");
+    expect(host.querySelector(".sheet")?.textContent).toContain("PayPal");
+
+    tap(deleteBtn());
+    await flush();
+    expect(listSettlements()).toHaveLength(1);
+    expect(deleteBtn()?.textContent).toContain("Really delete?");
+    tap(deleteBtn());
+    await flush();
+    expect(listSettlements()).toHaveLength(0);
+    expect(host.querySelector(".sheet")).toBeNull();
+    expect(host.textContent).not.toContain("Recorded payments");
+  });
+});
+
 describe("MembersSheet", () => {
   const EXPENSE_ID = "cm2-expense";
 
@@ -977,6 +1065,27 @@ describe("MembersSheet", () => {
 });
 
 describe("Avatar initials", () => {
+  it("are readable (4.5:1) on every colour an id can hash to", () => {
+    const hues = new Set<number>();
+    for (let i = 0; hues.size < 360; i++) {
+      const [h, s, l] = avatarColor(`m${i}`)
+        .match(/[\d.]+/g)!
+        .map(Number);
+      if (hues.has(h)) continue;
+      hues.add(h);
+      // CSS Color 4's hslToRgb, independent of the component's own math.
+      const f = (n: number): number => {
+        const k = (n + h / 30) % 12;
+        const a = (s / 100) * Math.min(l / 100, 1 - l / 100);
+        const c = l / 100 - a * Math.max(-1, Math.min(k - 3, 9 - k, 1));
+        const byte = Math.round(c * 255) / 255;
+        return byte <= 0.04045 ? byte / 12.92 : ((byte + 0.055) / 1.055) ** 2.4;
+      };
+      const luminance = 0.2126 * f(0) + 0.7152 * f(8) + 0.0722 * f(4);
+      expect(1.05 / (luminance + 0.05)).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
   it("keeps emoji whole instead of splitting surrogate pairs", () => {
     expect(initials("🌻 Sunny")).toBe("🌻S");
     expect(initials("ada 👨‍👩‍👧")).toBe("A👨‍👩‍👧");

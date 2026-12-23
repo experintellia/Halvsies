@@ -2,15 +2,21 @@
 // typed reader/writer the UI is allowed to use (Plan.md §4, §7). Components never
 // touch Yjs directly.
 //
-// Values in the five Y.Maps are PLAIN JSON objects, not nested Y.Maps: this app
-// never needs character-level merging inside an expense field, so last-write-wins
-// per entry is the correct (and much simpler) semantic — it also keeps the
-// accessors and the JSON snapshot trivial. Never mutate a value read out of a
-// map; writers always `set` a fresh object.
+// Values in the Y.Maps are PLAIN JSON objects, not nested Y.Maps: last-write-wins
+// per entry keeps the accessors and the JSON snapshot trivial. Expenses are the
+// exception that needs more: two people editing different fields must both keep
+// their change, so each edited field also gets an entry of its own in
+// "expenseEdits" (see readExpense). Never mutate a value read out of a map;
+// writers always `set` a fresh object.
 
 import * as Y from "yjs";
 import { WebxdcProvider } from "y-webxdc";
-import { MAX_AMOUNT_CENTS, netBalances, validateSplit } from "./balances";
+import {
+  MAX_AMOUNT_CENTS,
+  fitExactSplit,
+  netBalances,
+  validateSplit,
+} from "./balances";
 import { simplifyDebts } from "./simplify";
 import {
   formatMoney,
@@ -45,7 +51,14 @@ function clear(m: {
 // --- chat info lines ----------------------------------------------------------
 
 export type ChangeKind =
-  "add" | "edit" | "delete" | "settle" | "import" | "join" | "claim";
+  | "add"
+  | "edit"
+  | "delete"
+  | "settle"
+  | "unsettle"
+  | "import"
+  | "join"
+  | "claim";
 
 export interface ChangePayload {
   /** display name of whoever made the change */
@@ -54,6 +67,8 @@ export interface ChangePayload {
   /** expense title, for add/edit/delete */
   title?: string;
   amountCents?: number;
+  /** payer, for a deleted settlement (whose actor is whoever deleted it) */
+  fromName?: string;
   /** payee, for settlements */
   toName?: string;
   /** open (unsettled) debts, for the chat summary line */
@@ -78,6 +93,7 @@ export function describeChange(
     edit: `${who} edited ${what} — ${money}`,
     delete: `${who} deleted ${what}`,
     settle: `${who} paid ${p.toName || "someone"} ${money}`,
+    unsettle: `${who} deleted a payment: ${p.fromName || "someone"} to ${p.toName || "someone"}, ${money}`,
     import: `${who} imported a Halvsies snapshot`,
     join: `${who} joined the split`,
     claim: `${p.title || "Someone"} was merged into ${who}`,
@@ -196,6 +212,69 @@ export function mergeMemberInExpense(
     createdBy: swap(e.createdBy),
     split,
   };
+}
+
+/** The fields an edit can change, each merged on its own between peers. */
+const EDITABLE = [
+  "title",
+  "amountCents",
+  "payerId",
+  "split",
+  "date",
+  "category",
+] as const;
+export type ExpensePatch = Partial<Pick<Expense, (typeof EDITABLE)[number]>>;
+
+function sameSplit(a: Expense["split"], b: Expense["split"]): boolean {
+  const ids = Object.keys(a.entries);
+  return (
+    a.mode === b.mode &&
+    ids.length === Object.keys(b.entries).length &&
+    ids.every(
+      (id) =>
+        has(b.entries, id) &&
+        // "even" ignores the values: only who is in it counts.
+        (a.mode === "even" || a.entries[id] === b.entries[id]),
+    )
+  );
+}
+
+/**
+ * What `after` changes about `before`, and nothing else. `before` must be the
+ * expense as the editor first saw it, not as it stands now: comparing with the
+ * latest would report a peer's edit that arrived meanwhile as a change back.
+ */
+export function expenseChanges(
+  before: Expense,
+  after: ExpensePatch,
+): ExpensePatch {
+  const patch: ExpensePatch = { ...after };
+  for (const field of EDITABLE) {
+    if (
+      field === "split"
+        ? after.split && sameSplit(before.split, after.split)
+        : before[field] === after[field]
+    ) {
+      delete patch[field];
+    }
+  }
+  return patch;
+}
+
+/**
+ * Id for a newly recorded payment, derived from the payment itself: two people
+ * who each record the same one before seeing the other's entry write the same
+ * key, so it counts once. A later payment of the same amount between the same
+ * two takes the next free number.
+ */
+function paymentId(
+  taken: (id: SettlementId) => boolean,
+  p: Pick<Settlement, "fromId" | "toId" | "amountCents">,
+): SettlementId {
+  for (let n = 1; ; n++) {
+    const id = JSON.stringify([p.fromId, p.toId, p.amountCents, n]);
+    if (!taken(id)) return id;
+  }
 }
 
 /**
@@ -426,6 +505,8 @@ export function createDoc() {
   const yMembers = doc.getMap<Member>("members");
   const yProfiles = doc.getMap<PaymentProfile>("profiles");
   const yExpenses = doc.getMap<Expense>("expenses");
+  /** `<expense id>|<field>` → that field's latest value; wins over the entry. */
+  const yExpenseEdits = doc.getMap<{ value: unknown }>("expenseEdits");
   const ySettlements = doc.getMap<Settlement>("settlements");
 
   /**
@@ -488,12 +569,38 @@ export function createDoc() {
       .filter(([from, to]) => from !== to);
   }
 
+  const editKey = (id: ExpenseId, field: string): string => `${id}|${field}`;
+
+  /** The entry with every edited field laid over it. */
+  function readExpense(e: Expense): Expense {
+    const edits: Record<string, unknown> = {};
+    for (const field of EDITABLE) {
+      const edit = yExpenseEdits.get(editKey(e.id, field));
+      if (edit) edits[field] = edit.value;
+    }
+    // One person's new total can meet another's new exact amounts.
+    return fitExactSplit({ ...e, ...edits });
+  }
+
+  /** Store a whole expense; edits made to a previous version no longer apply. */
+  function putExpense(e: Expense): void {
+    yExpenses.set(e.id, e);
+    dropEdits(e.id);
+  }
+
+  function dropEdits(id: ExpenseId): void {
+    for (const field of EDITABLE) yExpenseEdits.delete(editKey(id, field));
+  }
+
   /** Sorted by id, which is chronological given ULID-ish ids (model.newId). */
   function listExpenses(): Expense[] {
     const c = claims();
     return [...yExpenses.values()]
       .map((e) =>
-        c.reduce((x, [from, to]) => mergeMemberInExpense(x, from, to), e),
+        c.reduce(
+          (x, [from, to]) => mergeMemberInExpense(x, from, to),
+          readExpense(e),
+        ),
       )
       .sort(byId);
   }
@@ -561,6 +668,7 @@ export function createDoc() {
       currency: settings.groupCurrency,
       title: change?.title,
       amountCents: change?.amountCents,
+      fromName: nameOf(change?.fromId),
       toName: nameOf(change?.toId),
       openDebts: open.length,
       openTotalCents: open.reduce((s, t) => s + t.amountCents, 0),
@@ -578,7 +686,7 @@ export function createDoc() {
   // --- writers (each one transaction, then flush to peers) -------------------
 
   function addExpense(e: Expense): void {
-    doc.transact(() => yExpenses.set(e.id, e));
+    doc.transact(() => putExpense(e));
     last = {
       kind: "add",
       title: e.title,
@@ -587,16 +695,34 @@ export function createDoc() {
     flush();
   }
 
-  /** Merges `patch` over the stored expense; `now` becomes its editedAt. */
+  /**
+   * Writes the fields in `patch`, so pass only what changed (expenseChanges):
+   * a field someone else edits at the same time keeps their value. `now`
+   * becomes the expense's editedAt.
+   */
   function updateExpense(
     id: ExpenseId,
-    patch: Partial<Omit<Expense, "id">>,
+    patch: ExpensePatch,
     now: number,
   ): void {
     const prev = yExpenses.get(id);
-    if (!prev) return;
-    const next: Expense = { ...prev, ...patch, id, editedAt: now };
-    doc.transact(() => yExpenses.set(id, next));
+    if (!prev || Object.keys(patch).length === 0) return;
+    const next = fitExactSplit({
+      ...readExpense(prev),
+      ...patch,
+      id,
+      editedAt: now,
+    });
+    doc.transact(() => {
+      for (const field of EDITABLE) {
+        if (has(patch, field)) {
+          yExpenseEdits.set(editKey(id, field), { value: patch[field] });
+        }
+      }
+      // The entry too: it brings the expense back, complete, if someone
+      // deletes it at the same moment.
+      yExpenses.set(id, next);
+    });
     last = {
       kind: "edit",
       title: next.title,
@@ -608,8 +734,12 @@ export function createDoc() {
   function deleteExpense(id: ExpenseId): void {
     const prev = yExpenses.get(id);
     if (!prev) return;
-    doc.transact(() => yExpenses.delete(id));
-    last = { kind: "delete", title: prev.title };
+    const { title } = readExpense(prev);
+    doc.transact(() => {
+      yExpenses.delete(id);
+      dropEdits(id);
+    });
+    last = { kind: "delete", title };
     flush();
   }
 
@@ -620,6 +750,24 @@ export function createDoc() {
       fromId: s.fromId,
       toId: s.toId,
       amountCents: s.amountCents,
+    };
+    flush();
+  }
+
+  /** Record a payment, once however many people record it (see paymentId). */
+  function recordPayment(p: Omit<Settlement, "id">): void {
+    addSettlement({ ...p, id: paymentId((id) => ySettlements.has(id), p) });
+  }
+
+  function deleteSettlement(id: SettlementId): void {
+    const prev = listSettlements().find((s) => s.id === id);
+    if (!prev) return;
+    doc.transact(() => ySettlements.delete(id));
+    last = {
+      kind: "unsettle",
+      fromId: prev.fromId,
+      toId: prev.toId,
+      amountCents: prev.amountCents,
     };
     flush();
   }
@@ -862,6 +1010,7 @@ export function createDoc() {
         clear(yMembers);
         clear(yProfiles);
         clear(yExpenses);
+        clear(yExpenseEdits);
         clear(ySettlements);
       }
       ySettings.set("groupCurrency", snap.settings.groupCurrency);
@@ -892,7 +1041,7 @@ export function createDoc() {
       for (const [id, p] of Object.entries(snap.profiles)) {
         yProfiles.set(id, p);
       }
-      for (const e of Object.values(snap.expenses)) yExpenses.set(e.id, e);
+      for (const e of Object.values(snap.expenses)) putExpense(e);
       for (const s of Object.values(snap.settlements)) {
         ySettlements.set(s.id, s);
       }
@@ -934,6 +1083,8 @@ export function createDoc() {
     updateExpense,
     deleteExpense,
     addSettlement,
+    recordPayment,
+    deleteSettlement,
     setProfile,
     renameMember,
     addVirtualMember,
@@ -1056,6 +1207,8 @@ export const {
   updateExpense,
   deleteExpense,
   addSettlement,
+  recordPayment,
+  deleteSettlement,
   setProfile,
   renameMember,
   addVirtualMember,

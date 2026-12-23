@@ -6,6 +6,7 @@ import { useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import {
   addExpense,
   deleteExpense,
+  expenseChanges,
   getSettings,
   listMembers,
   now,
@@ -159,6 +160,9 @@ export function ExpenseForm({ open, onClose, expense }: ExpenseFormProps) {
   const [mode, setMode] = useState<SplitMode>("even");
   const [weights, setWeights] = useState<Record<MemberId, number>>({});
   const [exact, setExact] = useState<Record<MemberId, number>>({});
+  // The expense as this form loaded it: only what differs from it is saved, so
+  // an edit someone else makes meanwhile is not overwritten by a stale field.
+  const loaded = useRef<Expense | undefined>(undefined);
   const statusId = useId();
   const betweenId = useId();
 
@@ -168,6 +172,7 @@ export function ExpenseForm({ open, onClose, expense }: ExpenseFormProps) {
   // tapped or typed in that window (a split mode, an armed Delete, an amount).
   useLayoutEffect(() => {
     if (!open) return;
+    loaded.current = expense;
     const allIds = membersRef.current.map((m) => m.id);
     setAmountCents(expense?.amountCents ?? 0);
     setTitle(expense?.title ?? "");
@@ -265,7 +270,13 @@ export function ExpenseForm({ open, onClose, expense }: ExpenseFormProps) {
     if (expense) {
       updateExpense(
         expense.id,
-        { title: title.trim(), amountCents, payerId, split, date },
+        expenseChanges(loaded.current ?? expense, {
+          title: title.trim(),
+          amountCents,
+          payerId,
+          split,
+          date,
+        }),
         ts,
       );
     } else {

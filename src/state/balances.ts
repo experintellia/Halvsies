@@ -87,6 +87,26 @@ export function splitShares(
   return out;
 }
 
+/**
+ * `expense` with its exact amounts scaled to add up to its total. The form only
+ * saves matching ones, but one person can change the total while another
+ * switches the split to exact; merged, both changes stand and everyone's part
+ * keeps its proportion. Pure, and the same expense when nothing is off.
+ */
+export function fitExactSplit(expense: Expense): Expense {
+  const { mode, entries } = expense.split;
+  const ids = sortedIds(entries);
+  if (mode !== "exact" || ids.length === 0) return expense;
+  if (ids.reduce((sum, id) => sum + entries[id], 0) === expense.amountCents) {
+    return expense;
+  }
+  const scaled = splitShares(
+    { ...expense, split: { mode: "weights", entries } },
+    ids,
+  );
+  return { ...expense, split: { mode, entries: scaled } };
+}
+
 /** null when the split is bookable, otherwise a short reason for the UI. */
 export function validateSplit(expense: Expense): string | null {
   const { amountCents, split } = expense;
