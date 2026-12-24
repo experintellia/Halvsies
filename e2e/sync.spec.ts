@@ -3,6 +3,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import {
   addExpense,
+  addVirtualMember,
   confirmPayment,
   deleteExpense,
   expenseRow,
@@ -10,13 +11,30 @@ import {
   joinAs,
   openAs,
   openEditExpense,
+  openGroupSettings,
   openNewExpense,
   position,
   sheet,
   startGroup,
-  subpage,
   tab,
 } from "./helpers";
+
+/** Group settings → Members → remove, both taps, and back to the tabs. */
+async function removeMember(page: Page, name: string): Promise<void> {
+  await openGroupSettings(page);
+  await page.getByRole("button", { name: /^Members/ }).click();
+  await sheet(page)
+    .getByRole("button", { name: `Remove ${name}` })
+    .click();
+  await sheet(page)
+    .getByRole("button", { name: `Really remove ${name}` })
+    .click();
+  await expect(
+    sheet(page).getByRole("button", { name: `Really remove ${name}` }),
+  ).toHaveCount(0);
+  await sheet(page).getByRole("button", { name: "Close" }).click();
+  await page.getByRole("button", { name: "Back", exact: true }).click();
+}
 
 test("someone joining later sees the whole ledger, and isn't in the old splits", async ({
   page: anna,
@@ -255,4 +273,36 @@ test("a deleted expense that comes back doesn't open itself", async ({
     await expect(expenseRow(page, "Pizza")).toContainText("€36.00");
     await expect(page.locator(".sheet, .subpage")).toHaveCount(0);
   }
+});
+
+test("someone removed from the group while a form is open is left out of the expense", async ({
+  page: anna,
+}) => {
+  const [ben] = await startGroup(anna, ["Ben"]);
+  await addVirtualMember(anna, "Grandma");
+  await expect(ben.locator(".app-header")).toContainText("3 people");
+
+  const form = await openNewExpense(ben);
+  await form.getByLabel("Amount").first().fill("90");
+  await form.getByLabel("Title").fill("Boat");
+  await form.getByRole("button", { name: "Paid by Grandma" }).click();
+  await removeMember(anna, "Grandma");
+
+  await expect(form.getByRole("checkbox")).toHaveCount(2);
+  await expect(form).toContainText("Split between (2 of 2)");
+  await expect(form.getByRole("checkbox", { name: "Anna" })).toContainText(
+    "€45.00",
+  );
+  // She can't have paid either, and only Ben knows who did.
+  await expect(form.getByRole("button", { name: "Save" })).toBeDisabled();
+  await expect(form.locator(".form-status")).toHaveText("Pick who paid");
+  await form.getByRole("button", { name: "Paid by Ben" }).click();
+  await form.getByRole("button", { name: "Save" }).click();
+
+  await tab(anna, "Balances");
+  await expect(anna.locator(".hero")).toContainText("You owe Ben");
+  await expect(anna.locator(".hero-amount")).toHaveText("€45.00");
+  await expect(
+    anna.getByText("1 payment settles the whole group."),
+  ).toBeVisible();
 });
