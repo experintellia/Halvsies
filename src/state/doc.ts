@@ -34,6 +34,7 @@ import {
   type Settings,
   type Settlement,
   type SettlementId,
+  type Split,
 } from "./model";
 
 /** Fallback until someone picks a currency in settings. */
@@ -184,9 +185,9 @@ export function removalBlockedBy(
  * member reads. Pure. When both were in the split their shares add up; an even
  * split becomes weights (1 each, 2 for the merged member) so the merged
  * member keeps owing both shares.
- * ponytail: remainder cents go by id order, so a merge can move 1 cent of an
- * even/weights split between participants (still sums exactly, same on
- * every peer).
+ * ponytail: remainder cents go by id order. `to` takes the place of `from` in
+ * it, so nobody's share moves, except when both were in the split: then 1 cent
+ * can (still sums exactly, same on every peer).
  */
 export function mergeMemberInExpense(
   e: Expense,
@@ -206,7 +207,13 @@ export function mergeMemberInExpense(
     }
     const add = mode === "even" ? 1 : entries[from];
     next[to] = both ? next[to] + add : add;
-    split = { mode: both && mode === "even" ? "weights" : mode, entries: next };
+    const { [from]: place = from, ...placeOf } = e.split.placeOf ?? {};
+    if (!both) placeOf[to] = place;
+    split = {
+      mode: both && mode === "even" ? "weights" : mode,
+      entries: next,
+      ...(Object.keys(placeOf).length > 0 && { placeOf }),
+    };
   }
   return {
     ...e,
@@ -374,6 +381,17 @@ export function parseProfileFile(json: string): PaymentProfile {
   return parseProfileValue(raw.profile, "the payment details file");
 }
 
+/** `split` with a file's `placeOf` (see Split), as far as it makes sense. */
+function parsePlaces(raw: unknown, split: Split): Split {
+  if (!isObj(raw)) return split;
+  const placeOf: Record<MemberId, MemberId> = {};
+  for (const [id, place] of Object.entries(raw)) {
+    if (has(split.entries, id) && typeof place === "string")
+      placeOf[id] = place;
+  }
+  return Object.keys(placeOf).length > 0 ? { ...split, placeOf } : split;
+}
+
 /** Parse + validate an exported snapshot. Throws a human-readable Error. */
 export function parseSnapshot(json: string): Snapshot {
   let raw: unknown = undefined;
@@ -443,7 +461,7 @@ export function parseSnapshot(json: string): Snapshot {
       title: typeof v.title === "string" ? v.title : "",
       amountCents: v.amountCents as number,
       payerId: v.payerId,
-      split: { mode, entries },
+      split: parsePlaces(split.placeOf, { mode, entries }),
       date: str(v.date) || "",
       category: str(v.category),
       createdBy: str(v.createdBy) || v.payerId,

@@ -96,6 +96,12 @@ export interface Split {
    * - "exact": integer cents each member owes; must sum to the expense amount.
    */
   entries: Record<MemberId, number>;
+  /**
+   * Whose place a member takes when the leftover cents are handed out in id
+   * order: the member they claimed. Without it a claim would move cents
+   * between people, and a settled group would owe each other again.
+   */
+  placeOf?: Record<MemberId, MemberId>;
 }
 
 /** Y.Map "expenses" entry, keyed by ExpenseId (ULID-like, sortable). */

@@ -104,6 +104,47 @@ describe("whole-unit currencies", () => {
     }
   });
 
+  it("a settled group stays settled after a restore where everyone claims themselves", () => {
+    const old = createDoc();
+    old.setSettings({ groupCurrency: "JPY" });
+    for (const id of ["a", "b", "c"]) old.registerSelf(id, id);
+    const debts = (s: typeof old) =>
+      simplifyDebts(
+        netBalances(s.listExpenses(), s.listSettlements(), [], 100),
+      );
+    // 1 and 2 yen left over, by even split and by shares.
+    [100000, 50000, 70000].forEach((n, i) =>
+      old.addExpense(expense(n, even, `e${i}`)),
+    );
+    old.addExpense(
+      expense(100000, { mode: "weights", entries: { a: 1, b: 1, c: 1 } }, "e9"),
+    );
+    for (const t of debts(old))
+      old.recordPayment({ ...t, date: "2026-08-03", createdBy: "a" });
+    expect(debts(old)).toEqual([]);
+
+    // New chat, new addresses, sorting the other way round.
+    const chat = createDoc();
+    chat.importSnapshot(old.exportSnapshot());
+    for (const [me, was] of [
+      ["z", "a"],
+      ["y", "b"],
+      ["x", "c"],
+    ]) {
+      chat.registerSelf(me, me);
+      expect(chat.claimMember(was)).toBeNull();
+      expect(debts(chat)).toEqual([]);
+    }
+
+    // And again, from the new chat's own backup.
+    const third = createDoc();
+    third.importSnapshot(chat.exportSnapshot());
+    expect(debts(third)).toEqual([]);
+    third.registerSelf("m", "m");
+    expect(third.claimMember("y")).toBeNull();
+    expect(debts(third)).toEqual([]);
+  });
+
   it("links carry no decimals, and other currencies keep theirs", () => {
     expect(amountForUrl(150000, "JPY")).toBe("1500");
     expect(amountForUrl(150000, "EUR")).toBe("1500.00");

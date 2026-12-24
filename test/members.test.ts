@@ -348,6 +348,7 @@ describe("claiming a member", () => {
     expect(e.split).toEqual({
       mode: "even",
       entries: { "anna@x": 1, "bob@x": 1, "c@x": 1 },
+      placeOf: { "anna@x": g },
     });
   });
 

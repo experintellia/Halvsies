@@ -29,6 +29,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   recorded by someone else at the same moment.
 - Currencies without decimals, such as yen, won and forint, are split, shown
   and sent to PayPal in whole units.
+- Merging your old self into you after a restore no longer moves leftover cents
+  between people, which made a settled group owe small amounts again.
 - People who claim each other as "That's me" at the same moment after an import
   no longer vanish from the group, and nobody's balance moves.
 - Restoring a backup keeps the restored amounts when someone edits another
