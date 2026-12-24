@@ -10,7 +10,7 @@
 import { describe, expect, it } from "vitest";
 import * as Y from "yjs";
 import { netBalances } from "../src/state/balances";
-import { createDoc, type Store } from "../src/state/doc";
+import { createDoc, removalBlockedBy, type Store } from "../src/state/doc";
 import type { Expense } from "../src/state/model";
 
 // y-webxdc exchanges v2 updates, so the tests use the same encoding.
@@ -591,4 +591,56 @@ describe("merge marks that must not stick", () => {
     expect(s.getMember("ben@x")?.claimAsked).toBeUndefined();
     expect(s.getMember("old-a")?.isVirtual).toBe(true);
   });
+});
+
+describe("removalBlockedBy", () => {
+  it("lists every reason, counted", () => {
+    const split = { mode: "even" as const, entries: { gran: 0 } };
+    const payment = {
+      id: "p1",
+      fromId: "gran",
+      toId: "a@x.de",
+      amountCents: 100,
+      date: "2026-07-30",
+      createdBy: "a@x.de",
+    };
+    expect(
+      removalBlockedBy(
+        "gran",
+        [
+          expense("1", { payerId: "gran", split }),
+          expense("2", { payerId: "gran" }),
+          expense("3", { split }),
+          expense("4", { split }),
+        ],
+        [payment, { ...payment, id: "p2", fromId: "a@x.de", toId: "gran" }],
+      ),
+    ).toBe("paid for 2 expenses, is in 3 splits, has 2 recorded payments");
+    expect(removalBlockedBy("gran", [], [payment])).toBe(
+      "has 1 recorded payment",
+    );
+    expect(removalBlockedBy("gran", [expense("5")], [])).toBeNull();
+  });
+});
+
+// Every write is sent to the whole chat, so a tap that changes nothing must
+// not be one.
+it("changes that change nothing are not written", () => {
+  const s = createDoc();
+  s.registerSelf("a@x.de", "Anna");
+  const gran = s.addVirtualMember("Grandma", 1);
+  s.addExpense(expense("e1"));
+  s.deleteExpense("e1");
+  s.markClaimAsked();
+  let writes = 0;
+  s.subscribe(() => writes++);
+
+  s.renameMember(gran.id, " Grandma "); // left the field without typing
+  s.markClaimAsked();
+  s.deleteExpense("e1"); // both people delete it
+  s.deleteSettlement("nope");
+  s.keepClaimedProfile(gran.id, true);
+  expect(writes).toBe(0);
+  s.renameMember(gran.id, "Oma");
+  expect(writes).toBe(1);
 });

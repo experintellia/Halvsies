@@ -614,6 +614,23 @@ describe("chat info lines", () => {
   // default to `{kind: "join"}` with no actor, so completing first-run setup
   // (setSettings, which has nothing of its own to announce) posted "Someone
   // joined the split" — a phantom join, by nobody, describing nothing.
+  it("says what was edited, deleted, imported and merged, and by whom", () => {
+    const s = createDoc();
+    s.setSettings({ groupCurrency: "EUR" });
+    s.registerSelf("a@x.de", "Anna");
+    const line = () => s.editInfo().startinfo;
+    s.addExpense(expense("e1", { title: "Pizza" }));
+    s.updateExpense("e1", { amountCents: 1200 }, 2);
+    expect(line()).toBe(`Anna edited *Pizza* — ${formatMoney(1200, "EUR")}`);
+    s.deleteExpense("e1");
+    expect(line()).toBe("Anna deleted *Pizza*");
+    const gran = s.addVirtualMember("Grandma", 1);
+    s.claimMember(gran.id);
+    expect(line()).toBe("Grandma was merged into Anna");
+    s.importSnapshot("{}");
+    expect(line()).toBe("Anna imported a Halvsies snapshot");
+  });
+
   it("a settings change on a brand-new doc announces nothing, not a phantom join", () => {
     const s = createDoc();
     s.setSettings({ groupCurrency: "GBP", title: "Trip" });

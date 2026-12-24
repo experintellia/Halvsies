@@ -203,3 +203,131 @@ describe("the opener", () => {
     expect(document.activeElement).toBe(opener);
   });
 });
+
+describe("Sheet swipe: what isn't a swipe down", () => {
+  const drag = (panel: HTMLElement, to: Array<[number, number]>): boolean => {
+    touch(panel, "touchstart", 0);
+    let claimed = false;
+    for (const [x, y] of to) {
+      const e = new Event("touchmove", { bubbles: true, cancelable: true });
+      Object.defineProperty(e, "touches", {
+        value: [{ clientX: x, clientY: y }],
+      });
+      panel.dispatchEvent(e);
+      claimed ||= e.defaultPrevented;
+    }
+    return claimed;
+  };
+  const closedAfter = async (onClose: () => void): Promise<boolean> => {
+    await new Promise((r) => setTimeout(r, 250));
+    return vi.mocked(onClose).mock.calls.length > 0;
+  };
+  const tall = (panel: HTMLElement) =>
+    Object.defineProperty(panel, "offsetHeight", { value: 600 });
+
+  it("a short pull springs back", async () => {
+    const { onClose, panel } = await open();
+    tall(panel);
+    expect(drag(panel, [[0, 100]])).toBe(true);
+    expect(panel.style.transform).toBe("translateY(100px)");
+    touch(panel, "touchend", 100);
+    expect(panel.style.transform).toBe("");
+    expect(await closedAfter(onClose)).toBe(false);
+  });
+
+  it("a sideways move, as along the payment methods, is left alone", async () => {
+    const { onClose, panel } = await open();
+    // Decided on the first move: turning downward later doesn't claim it.
+    expect(
+      drag(panel, [
+        [60, 10],
+        [60, 300],
+      ]),
+    ).toBe(false);
+    touch(panel, "touchend", 300);
+    expect(await closedAfter(onClose)).toBe(false);
+  });
+
+  it("a pull while the body is scrolled down scrolls it up", async () => {
+    const { onClose, panel } = await open();
+    Object.defineProperty(panel, "scrollTop", { value: 40 });
+    expect(drag(panel, [[0, 300]])).toBe(false);
+    touch(panel, "touchend", 300);
+    expect(await closedAfter(onClose)).toBe(false);
+  });
+
+  it("a second finger puts the sheet back", async () => {
+    const { onClose, panel } = await open();
+    drag(panel, [[0, 300]]);
+    const pinch = new Event("touchstart", { bubbles: true });
+    Object.defineProperty(pinch, "touches", { value: [{}, {}] });
+    panel.dispatchEvent(pinch);
+    expect(panel.style.transform).toBe("");
+    touch(panel, "touchend", 300);
+    expect(await closedAfter(onClose)).toBe(false);
+  });
+});
+
+describe("closing a sheet with a field in it", () => {
+  // A rename is saved on blur, and a field that unmounts while focused never
+  // blurs: closing has to do it.
+  it.each([
+    [
+      "Close",
+      () =>
+        host
+          .querySelector(".sheet-close")!
+          .dispatchEvent(new Event("pointerup", { bubbles: true })),
+    ],
+    [
+      "Escape",
+      () =>
+        document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })),
+    ],
+  ])("%s leaves the field first", async (_, close) => {
+    const calls: string[] = [];
+    render(
+      <Sheet open onClose={() => calls.push("close")} title="T">
+        <input onBlur={() => calls.push("blur")} />
+      </Sheet>,
+      host,
+    );
+    await settle();
+    host.querySelector("input")!.focus();
+    close();
+    expect(calls).toEqual(["blur", "close"]);
+  });
+});
+
+it("Escape closes only the layer on top", async () => {
+  const below = vi.fn();
+  const top = vi.fn();
+  render(
+    <SubPage open title="Below" onBack={below}>
+      <SubPage open title="Top" onBack={top}>
+        x
+      </SubPage>
+    </SubPage>,
+    host,
+  );
+  await settle();
+  document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+  expect(top).toHaveBeenCalledTimes(1);
+  expect(below).not.toHaveBeenCalled();
+});
+
+it("focus stays in the sheet when the button you pressed goes away", async () => {
+  const show = async (gone: boolean) => {
+    render(
+      <Sheet open onClose={() => {}} title="T">
+        {!gone && <button className="b">Fewer</button>}
+      </Sheet>,
+      host,
+    );
+    await settle();
+  };
+  await show(false);
+  host.querySelector<HTMLElement>(".b")!.focus();
+  await show(true);
+  expect(document.activeElement).toBe(host.querySelector(".sheet"));
+});
