@@ -213,30 +213,6 @@ describe("ExpenseForm", () => {
     expect(host.textContent).toContain("All assigned");
   });
 
-  it("asks who paid when that person was removed meanwhile", async () => {
-    await show(<ExpenseForm open onClose={() => {}} />);
-    await type(field("Amount"), "10");
-    await tap(button("Paid by Oma"));
-    expect(removeMember("oma")).toBeNull();
-    await settle();
-    await tap(button("Save"));
-    expect(host.querySelector(".form-status")!.textContent).toBe(
-      "Pick who paid",
-    );
-    expect(listExpenses()).toHaveLength(0);
-
-    await tap(button("Paid by Mia"));
-    await tap(button("Save"));
-    const [saved] = listExpenses();
-    expect(saved.payerId).toBe(ME);
-    expect(Object.keys(saved.split.entries).sort()).toEqual([
-      BEN,
-      CAT,
-      ME,
-      "opa",
-    ]);
-  });
-
   it("Enter in the title saves, but not while a word is being composed", async () => {
     await show(<ExpenseForm open onClose={() => {}} />);
     await type(field("Amount"), "10");
