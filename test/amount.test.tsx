@@ -48,6 +48,12 @@ describe("parseAmountInput", () => {
     expect(parseAmountInput("€ 12,50")).toBe(1250);
   });
 
+  it("does not read an abbreviation's dot as the decimal separator", () => {
+    expect(parseAmountInput("Rs.500")).toBe(50000);
+    expect(parseAmountInput("12.50 kr.")).toBe(1250);
+    expect(parseAmountInput("Fr. 12,50")).toBe(1250);
+  });
+
   it("treats an empty string as zero", () => {
     expect(parseAmountInput("")).toBe(0);
   });

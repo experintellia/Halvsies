@@ -28,7 +28,9 @@ export function parseAmountInput(raw: string): number | null {
   const trimmed = raw.trim();
   if (trimmed === "") return 0;
 
-  const s = trimmed.replace(/[^0-9.,-]/g, "");
+  // Abbreviations go with their dot ("Rs.500", "12.50 kr."), or it would be
+  // read as the decimal separator.
+  const s = trimmed.replace(/\p{L}+\.?/gu, "").replace(/[^0-9.,-]/g, "");
   if (s === "" || s.indexOf("-") !== -1) return null; // no negative amounts
 
   const sepIdx = Math.max(s.lastIndexOf("."), s.lastIndexOf(","));

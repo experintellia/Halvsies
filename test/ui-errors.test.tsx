@@ -10,8 +10,9 @@ import {
   importSnapshot,
   listExpenses,
   listMembers,
+  setProfile,
 } from "../src/state/doc";
-import { formatMoney, type PaymentProfile } from "../src/state/model";
+import { formatMoney, todayISO, type PaymentProfile } from "../src/state/model";
 import { CopyButton } from "../src/ui/components/CopyButton";
 import { QR } from "../src/ui/components/QR";
 import { ExpenseForm } from "../src/ui/ExpenseForm";
@@ -372,4 +373,45 @@ it("ProfileForm without a host shows the screen and saves nothing", async () => 
   await settle();
   expect(host.textContent).toContain("No payment methods yet");
   expect(getProfile("")).toBeUndefined();
+});
+
+describe("the note to payers", () => {
+  const me = "note@x.de";
+  const area = () => host.querySelector("textarea") as HTMLTextAreaElement;
+  const leave = async () => {
+    area().dispatchEvent(new Event("blur", { bubbles: true }));
+    area().dispatchEvent(new Event("focusout", { bubbles: true }));
+    await settle();
+  };
+
+  it("shows and keeps a note that arrives while the screen is open", async () => {
+    render(<ProfileForm memberId={me} />, host);
+    await settle();
+    setProfile(me, { paypalMe: "anna", note: "IBAN please" });
+    await settle();
+    expect(area().value).toBe("IBAN please");
+    await leave();
+    expect(getProfile(me)?.note).toBe("IBAN please");
+  });
+
+  it("saves what was typed, and an emptied note is removed", async () => {
+    setProfile(me, { paypalMe: "anna", note: "old" });
+    render(<ProfileForm memberId={me} />, host);
+    await settle();
+    for (const text of ["new", ""]) {
+      area().value = text;
+      area().dispatchEvent(new Event("input", { bubbles: true }));
+      await settle();
+      await leave();
+      expect(getProfile(me)?.note).toBe(text || undefined);
+    }
+  });
+});
+
+describe("todayISO", () => {
+  it("is the local date just after midnight, whatever UTC says", () => {
+    const at = (h: number) => new Date(2026, 7, 2, h, 30).getTime();
+    expect(todayISO(at(0))).toBe("2026-08-02");
+    expect(todayISO(at(23))).toBe("2026-08-02");
+  });
 });

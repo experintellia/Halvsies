@@ -16,6 +16,7 @@ import {
 import { splitShares, validateSplit } from "../state/balances";
 import {
   formatMoney,
+  todayISO,
   newId,
   type Expense,
   type MemberId,
@@ -36,15 +37,6 @@ export interface ExpenseFormProps {
   onClose: () => void;
   /** undefined = creating a new expense. */
   expense?: Expense;
-}
-
-/** Local date (not UTC) as "YYYY-MM-DD", from a ms timestamp passed in. */
-function todayISO(ms: number): string {
-  const d = new Date(ms);
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${y}-${m}-${day}`;
 }
 
 /** A toggle chip implementing the WebView tap rule (blur-before-click). */

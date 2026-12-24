@@ -3,7 +3,7 @@
 Everything a machine can check now **is** checked by a machine:
 
 ```sh
-pnpm test     # 266 tests, incl. multi-peer sync, chat lines, gating, import/export
+pnpm test     # unit tests, incl. multi-peer sync, chat lines, gating, import/export
 pnpm build    # typecheck, bundle, then scripts/audit-bundle.mjs (size + sandbox)
 ```
 

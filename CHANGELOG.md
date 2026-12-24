@@ -29,6 +29,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   no longer vanish from the group, and nobody's balance moves.
 - Restoring a backup keeps the restored amounts when someone edits another
   field of the same expense at the same time.
+- A sheet or form that closed because someone else paid or deleted something no
+  longer reopens by itself.
+- Someone removed from the group while an expense form is open is no longer
+  charged by it.
+- A payment gets the date where you are, not the UTC date.
+- Importing payment details no longer loses the note to payers.
+- Amounts pasted with a currency abbreviation ("Rs.500", "12.50 kr.") are read
+  correctly.
+- Splitting a few cents by very different shares never gives someone a negative
+  share, and extreme shares in an imported file no longer freeze the app.
+- QR Platba codes refuse an invalid BIC and amounts above the standard's limit.
+- A crypto address pasted as a full payment link works.
+- Bulgaria is suggested the euro, and language settings that carry extra
+  options no longer suggest an unrelated currency.
 
 ## [0.3.0] — 2026-10-14
 
