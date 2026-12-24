@@ -51,7 +51,7 @@ export function ExpenseDetail({
 
   const memberIds = members.map((m) => m.id);
   const shares = splitShares(expense, memberIds, moneyUnit(currency));
-  // Sorted by id, matching splitShares' own ordering, so every peer sees the
+  // Sorted by id, so every peer sees the
   // same list even when the roster differs.
   const shareIds = Object.keys(shares).sort();
   const payer = getMember(expense.payerId);

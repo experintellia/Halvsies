@@ -214,6 +214,27 @@ describe("cryptoLink", () => {
     ).toBe("ethereum:0xAbC123");
   });
 
+  it("takes the payee out of a pasted Ethereum URI, never a token contract", () => {
+    const link = (address: string) =>
+      cryptoLink({ label: "ETH", address, network: "ethereum" }, "", "");
+    const payee = "0x8e23ee67d1332ad560396262c48ffbb01f93d052";
+    // ERC-681: for a token the address is the contract, the payee a parameter.
+    expect(
+      link(
+        `ethereum:0x89205a3a3b2a69de6dbf7f01ed13b2108b2c43e7/transfer?address=${payee}&uint256=1`,
+      ),
+    ).toBeNull();
+    for (const [pasted, url] of [
+      [`ethereum:pay-${payee}?value=1e18`, `ethereum:${payee}`],
+      [`ethereum:${payee}@137?value=1`, `ethereum:${payee}@137`],
+      [`ethereum: ${payee}`, `ethereum:${payee}`],
+      [`ethereum://${payee}`, `ethereum:${payee}`],
+    ]) {
+      expect(link(pasted)?.url).toBe(url);
+      expect(link(pasted)?.rawAddress).toBe(payee);
+    }
+  });
+
   it("carries RFC-3986-encoded tx_description and recipient_name on Monero", () => {
     const m = cryptoLink(
       { label: "Monero", address: "4AddrExample", network: "monero" },
