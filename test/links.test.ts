@@ -251,6 +251,26 @@ describe("cryptoLink", () => {
     expect(m?.url).toBe("bitcoin:bc1qexampleaddr");
   });
 
+  // Wallets often copy the whole URI. Kept as is, it became
+  // "bitcoin:bitcoin%3Abc1…", which no wallet opens.
+  it("accepts a pasted payment URI and keeps only its address", () => {
+    const link = (address: string, network: "bitcoin" | "monero") =>
+      cryptoLink({ label: "L", address, network }, "", "");
+    for (const pasted of [
+      "bitcoin:bc1qexampleaddr",
+      "BITCOIN:bc1qexampleaddr",
+      " bitcoin:bc1qexampleaddr?amount=0.5&label=Anna ",
+    ]) {
+      const m = link(pasted, "bitcoin");
+      expect(m?.url).toBe("bitcoin:bc1qexampleaddr");
+      expect(m?.rawAddress).toBe("bc1qexampleaddr");
+    }
+    expect(link("monero:4AddrExample", "monero")?.url).toBe(
+      "monero:4AddrExample",
+    );
+    expect(link("bitcoin:", "bitcoin")).toBeNull();
+  });
+
   it("returns null when there is no URI scheme or no address", () => {
     expect(
       cryptoLink({ label: "L", address: "a", network: "other" }, "", ""),
