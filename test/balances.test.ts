@@ -405,3 +405,46 @@ describe("property checks (seeded)", () => {
     }
   });
 });
+
+describe("splitShares: weights at the edges", () => {
+  const byWeight = (amountCents: number, entries: Record<MemberId, number>) =>
+    splitShares(expense("e1", amountCents, "a", { mode: "weights", entries }), [
+      "a",
+    ]);
+
+  // 5 cents by 1:8:8:8 is 0.2, 1.6, 1.6, 1.6. Rounded that is 0+2+2+2, one
+  // cent too many, and it must not come off the member who already pays 0:
+  // a share of -1 is a credit nobody gave them.
+  it("never takes a rounding cent from a member whose share is zero", () => {
+    expect(byWeight(5, { a: 1, b: 8, c: 8, d: 8 })).toEqual({
+      a: 0,
+      b: 1,
+      c: 2,
+      d: 2,
+    });
+  });
+
+  it("keeps every share within a cent or so of its proportion (seeded)", () => {
+    const rand = rng(5);
+    for (let round = 0; round < 500; round++) {
+      const n = 1 + Math.floor(rand() * 8);
+      // Small amounts and lopsided weights, where rounding bites hardest.
+      const amount = 1 + Math.floor(rand() * 40);
+      const entries: Record<MemberId, number> = {};
+      for (let i = 0; i < n; i++) entries[`m${i}`] = Math.floor(rand() * 30);
+      entries.m0 += 1;
+      const total = sum(entries);
+
+      const shares = byWeight(amount, entries);
+      expect(sum(shares)).toBe(amount);
+      for (const id of Object.keys(entries)) {
+        expect(Number.isInteger(shares[id])).toBe(true);
+        expect(shares[id]).toBeGreaterThanOrEqual(0);
+        if (entries[id] === 0) expect(shares[id]).toBe(0);
+        // Half a cent of rounding plus at most one cent of drift.
+        const ideal = (amount * entries[id]) / total;
+        expect(Math.abs(shares[id] - ideal)).toBeLessThanOrEqual(1.5);
+      }
+    }
+  });
+});

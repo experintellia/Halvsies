@@ -81,7 +81,11 @@ export function splitShares(
   const drift = ids.filter((id) => entries[id] > 0);
   const step = residual > 0 ? 1 : -1;
   for (let i = 0; residual !== 0; i++) {
-    out[drift[i % drift.length]] += step;
+    const id = drift[i % drift.length];
+    // Nor may it push a share of 0 past zero: that is a credit nobody gave.
+    // Someone else always has a cent to give, or there'd be no drift to undo.
+    if (out[id] === 0 && step * expense.amountCents < 0) continue;
+    out[id] += step;
     residual -= step;
   }
   return out;
