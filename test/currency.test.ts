@@ -25,6 +25,18 @@ describe("regionOf", () => {
   });
 });
 
+// After a single-letter subtag come settings (RFC 5646 section 2.2.6), not places:
+// "co" is a sort order there, not Colombia, and "ca" a calendar, not Canada.
+describe("regionOf with extensions", () => {
+  it("ignores everything after a singleton", () => {
+    expect(regionOf("de-u-co-phonebk")).toBeUndefined();
+    expect(regionOf("en-u-ca-gregory")).toBeUndefined();
+    expect(regionOf("en-x-us")).toBeUndefined();
+    expect(regionOf("en-GB-u-ca-gregory")).toBe("GB");
+    expect(suggestCurrency(["ja-u-ca-japanese"])).toBe("JPY");
+  });
+});
+
 describe("suggestCurrency", () => {
   it("reads the region, not the language", () => {
     expect(suggestCurrency(["de-DE"])).toBe("EUR");

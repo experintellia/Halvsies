@@ -150,6 +150,9 @@ const LANGUAGE_CURRENCY: Record<string, string> = {
 /** The region subtag of a BCP-47 tag ("de-DE" → "DE", "zh-Hant-TW" → "TW"). */
 export function regionOf(tag: string): string | undefined {
   for (const part of tag.split("-").slice(1)) {
+    // A single letter starts an extension ("de-u-co-phonebk"): settings, whose
+    // two-letter keys are not regions.
+    if (part.length === 1) return undefined;
     // A region subtag is two letters (or three digits, which we don't map).
     if (/^[A-Za-z]{2}$/.test(part)) return part.toUpperCase();
   }
