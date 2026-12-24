@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
 import * as Y from "yjs";
-import { createDoc, describeChange, type Store } from "../src/state/doc";
-import { netBalances } from "../src/state/balances";
+import {
+  createDoc,
+  describeChange,
+  expenseChanges,
+  type Store,
+} from "../src/state/doc";
+import { netBalances, validateSplit } from "../src/state/balances";
 import { simplifyDebts } from "../src/state/simplify";
 import {
   formatMoney,
@@ -331,6 +336,190 @@ describe("three peers", () => {
       expect(balancesOf(p)[gran.id]).toBe(600);
       expect(balancesOf(p)).toEqual(balancesOf(a));
     }
+  });
+});
+
+describe("concurrent edits of one expense", () => {
+  /** Anna and Bob, who both have expense 001 (€30, even) and go offline. */
+  function shared(over: Partial<Expense> = {}): [Store, Store] {
+    const [a, b] = peers();
+    a.addExpense(expense("001", { title: "Pizza", ...over }));
+    sync(a, b);
+    return [a, b];
+  }
+
+  it("keeps a rename and an amount change made at the same time", () => {
+    const [a, b] = shared();
+    a.updateExpense("001", { title: "Dinner" }, 10);
+    b.updateExpense("001", { amountCents: 5000 }, 11);
+    sync(a, b);
+
+    for (const p of [a, b]) {
+      expect(p.listExpenses()).toHaveLength(1);
+      expect(p.listExpenses()[0]).toMatchObject({
+        title: "Dinner",
+        amountCents: 5000,
+      });
+      expect(balancesOf(p)["b@x.de"]).toBe(-2500);
+    }
+    expect(a.listExpenses()).toEqual(b.listExpenses());
+  });
+
+  it("still merges field by field after earlier edits", () => {
+    const [a, b] = shared();
+    a.updateExpense("001", { title: "Lunch", amountCents: 4000 }, 5);
+    sync(a, b);
+    a.updateExpense("001", { date: "2026-08-01" }, 10);
+    b.updateExpense("001", { payerId: "b@x.de" }, 11);
+    sync(a, b);
+
+    expect(a.listExpenses()).toEqual(b.listExpenses());
+    expect(a.listExpenses()[0]).toMatchObject({
+      title: "Lunch",
+      amountCents: 4000,
+      date: "2026-08-01",
+      payerId: "b@x.de",
+    });
+  });
+
+  it("fits new exact amounts to a total changed at the same time", () => {
+    const [a, b] = shared();
+    a.updateExpense(
+      "001",
+      { split: { mode: "exact", entries: { "a@x.de": 1000, "b@x.de": 2000 } } },
+      10,
+    );
+    b.updateExpense("001", { amountCents: 4001 }, 11);
+    sync(a, b);
+
+    for (const p of [a, b]) {
+      const [e] = p.listExpenses();
+      expect(e.amountCents).toBe(4001);
+      expect(e.split).toEqual({
+        mode: "exact",
+        entries: { "a@x.de": 1334, "b@x.de": 2667 },
+      });
+      // Never a ledger the app would refuse to restore from its own backup.
+      expect(validateSplit(e)).toBeNull();
+      expect(() =>
+        createDoc().importSnapshot(p.exportSnapshot()),
+      ).not.toThrow();
+    }
+  });
+
+  it("an edit survives a delete made at the same time, complete", () => {
+    const [a, b] = shared();
+    a.updateExpense("001", { title: "Dinner" }, 5);
+    sync(a, b);
+    a.deleteExpense("001");
+    b.updateExpense("001", { amountCents: 5000 }, 11);
+    sync(a, b);
+
+    expect(a.listExpenses()).toEqual(b.listExpenses());
+    expect(a.listExpenses()[0]).toMatchObject({
+      title: "Dinner",
+      amountCents: 5000,
+    });
+  });
+
+  it("a restored backup is not overlaid with edits made since", () => {
+    const [a] = shared();
+    const backup = a.exportSnapshot();
+    for (const opts of [undefined, { merge: true }]) {
+      a.updateExpense("001", { title: "Oops", amountCents: 1 }, 10);
+      a.importSnapshot(backup, opts);
+      expect(a.listExpenses()[0]).toMatchObject({
+        title: "Pizza",
+        amountCents: 3000,
+      });
+    }
+  });
+
+  it("expenseChanges reports only what differs", () => {
+    const e = expense("001");
+    const same = {
+      title: e.title,
+      amountCents: e.amountCents,
+      payerId: e.payerId,
+      date: e.date,
+      // An even split stores 0 or 1 for the same thing.
+      split: { mode: "even" as const, entries: { "b@x.de": 0, "a@x.de": 0 } },
+    };
+    expect(expenseChanges(e, same)).toEqual({});
+    expect(expenseChanges(e, { ...same, title: "New" })).toEqual({
+      title: "New",
+    });
+    const split = { mode: "even" as const, entries: { "a@x.de": 0 } };
+    expect(expenseChanges(e, { ...same, split })).toEqual({ split });
+  });
+});
+
+describe("recording a payment", () => {
+  const ben = "b@x.de";
+  const alice = "a@x.de";
+  const pay = (s: Store, createdBy: string, amountCents = 5000): void =>
+    s.recordPayment({
+      fromId: ben,
+      toId: alice,
+      amountCents,
+      date: "2026-07-30",
+      createdBy,
+    });
+
+  /** Ben owes Alice €50, and both know. */
+  function owing(): [Store, Store] {
+    const [a, b] = peers();
+    a.addExpense(expense("001", { amountCents: 10000 }));
+    sync(a, b);
+    return [a, b];
+  }
+
+  it("counts once when both sides record it before syncing", () => {
+    const [a, b] = owing();
+    pay(b, ben);
+    pay(a, alice);
+    sync(a, b);
+
+    for (const p of [a, b]) {
+      expect(p.listSettlements()).toHaveLength(1);
+      expect(transfersOf(p)).toEqual([]);
+    }
+  });
+
+  it("counts a second, later payment of the same amount", () => {
+    const [a, b] = owing();
+    pay(b, ben);
+    sync(a, b);
+    a.addExpense(expense("002", { amountCents: 10000 }));
+    sync(a, b);
+    pay(a, alice);
+    pay(b, ben);
+    sync(a, b);
+
+    expect(a.listSettlements()).toHaveLength(2);
+    expect(transfersOf(b)).toEqual([]);
+  });
+
+  it("deleting a payment brings the debt back everywhere, and says so", () => {
+    const [a, b] = owing();
+    pay(b, ben);
+    sync(a, b);
+    a.editInfo();
+    a.deleteSettlement(a.listSettlements()[0].id);
+
+    expect(a.editInfo().startinfo).toBe(
+      `Anna deleted a payment: Bob to Anna, ${eur(5000)}`,
+    );
+    sync(a, b);
+    for (const p of [a, b]) {
+      expect(p.listSettlements()).toEqual([]);
+      expect(transfersOf(p)).toEqual([
+        { fromId: ben, toId: alice, amountCents: 5000 },
+      ]);
+    }
+    // …and it can be recorded again.
+    pay(b, ben);
+    expect(transfersOf(b)).toEqual([]);
   });
 });
 

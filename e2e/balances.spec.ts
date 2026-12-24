@@ -59,6 +59,27 @@ test("you owe one person: pay them, record it, and the group is all square", asy
   await expect(page.getByRole("heading", { name: "All square" })).toBeVisible();
 });
 
+test("a recorded payment is listed, and deleting it brings the debt back", async ({
+  page,
+}) => {
+  await addVirtualMember(page, "Ben");
+  await addExpense(page, { amount: "50", title: "Groceries", payer: "Ben" });
+  await tab(page, "Balances");
+  await page.getByRole("button", { name: "Pay Ben" }).click();
+  await sheet(page).getByRole("button", { name: "Mark as paid" }).click();
+  await sheet(page).getByRole("button", { name: "Yes, record it" }).click();
+
+  const payments = page.getByRole("region", { name: "Recorded payments" });
+  await payments.getByRole("button", { name: /You paid Ben/ }).click();
+  await expect(sheet(page)).toContainText("€25.00");
+  await expect(sheet(page)).toContainText("recorded by you");
+  await sheet(page).getByRole("button", { name: "Delete payment" }).click();
+  await sheet(page).getByRole("button", { name: "Really delete?" }).click();
+
+  await expect(payments).toHaveCount(0);
+  await expect(page.locator(".hero")).toContainText("You owe Ben");
+});
+
 test("owed by several, with a debt between two others listed separately", async ({
   page,
 }) => {

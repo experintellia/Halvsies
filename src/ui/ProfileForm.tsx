@@ -193,6 +193,12 @@ export function ProfileForm({ memberId }: ProfileFormProps = {}) {
       </section>
 
       <h2 className="section-label">Payment methods</h2>
+      {/* Before the list and always there: it has to be read before the first
+          detail is entered, not after it has been shared. */}
+      <p className="fine privacy-line">
+        <Icon name="eye" size={16} />
+        Everyone in this chat can see {their} payment details and note.
+      </p>
       {rows.length === 0 && (
         <p className="fine">
           No payment methods yet. Add one so people can pay {them} back in a
@@ -240,14 +246,6 @@ export function ProfileForm({ memberId }: ProfileFormProps = {}) {
           does, or change the group currency.
         </p>
       )}
-      {/* Payers see a note on its own too, so it counts as something shown. */}
-      {(rows.length > 0 || current.note) && (
-        <p className="fine">
-          <Icon name="eye" size={15} />
-          Everyone in this chat can see {their} payment details and note.
-        </p>
-      )}
-
       {/* Always visible, whether or not any method is configured: this is
           where "bank transfer only after the 1st" or "round it up" lives. */}
       <h2 className="section-label" id={noteId}>

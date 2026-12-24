@@ -88,7 +88,12 @@ halvsies/
            entries: Record<memberId, number> },  // weights or cents
   date: string /* ISO */, category?: string, createdBy, editedAt }
 
-// Y.Map "settlements" (key: settlementId)
+// Y.Map "expenseEdits" (key: `<expenseId>|<field>`): the latest value of each
+// edited field, laid over the expense, so edits of different fields merge
+{ value }
+
+// Y.Map "settlements" (key: settlementId, derived from payer, payee, amount and
+// a counter, so the same payment recorded twice while offline is one entry)
 { id, fromId, toId, amountCents, method?: string, date, createdBy }
 ```
 

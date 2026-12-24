@@ -39,13 +39,39 @@ export function initials(name: string): string {
   return (first + last).toUpperCase();
 }
 
+const SATURATION = 0.55;
+
+/** WCAG contrast of white text on hsl(hue, 55%, lightness). */
+function whiteContrast(hue: number, lightness: number): number {
+  const a = SATURATION * Math.min(lightness, 1 - lightness);
+  const linear = (n: number): number => {
+    const k = (n + hue / 30) % 12;
+    const c = lightness - a * Math.max(-1, Math.min(k - 3, 9 - k, 1));
+    return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+  };
+  const luminance =
+    0.2126 * linear(0) + 0.7152 * linear(8) + 0.0722 * linear(4);
+  return 1.05 / (luminance + 0.05);
+}
+
+/**
+ * At one lightness, yellows and greens are far brighter than blues, and white
+ * initials faded on them. Darken each hue until they read (WCAG AA, 4.5:1).
+ */
+export function avatarColor(id: string): string {
+  const hue = hashHue(id);
+  let percent = 42;
+  // 4.6, so rounding to 8-bit colour can't drop it below 4.5.
+  while (whiteContrast(hue, percent / 100) < 4.6) percent--;
+  return `hsl(${hue}, ${SATURATION * 100}%, ${percent}%)`;
+}
+
 export function Avatar({ member, size = 32 }: AvatarProps) {
-  const hue = hashHue(member.id);
   const style = {
     width: `${size}px`,
     height: `${size}px`,
     fontSize: `${Math.max(10, Math.round(size * 0.4))}px`,
-    background: `hsl(${hue}, 55%, 42%)`,
+    background: avatarColor(member.id),
   };
   return (
     <span className="avatar" style={style} aria-hidden="true">
