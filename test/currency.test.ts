@@ -44,6 +44,12 @@ describe("suggestCurrency", () => {
     expect(suggestCurrency(["en", "en-GB"])).toBe("GBP");
   });
 
+  // Bulgaria has used the euro since 1 January 2026.
+  it("suggests the euro in Bulgaria", () => {
+    expect(suggestCurrency(["bg-BG"])).toBe("EUR");
+    expect(suggestCurrency(["bg"])).toBe("EUR");
+  });
+
   it("falls back to the language only where one country owns it", () => {
     expect(suggestCurrency(["ja"])).toBe("JPY");
     expect(suggestCurrency(["sv"])).toBe("SEK");

@@ -17,6 +17,7 @@ const REGION_CURRENCY: Record<string, string> = {
   // Eurozone
   AT: "EUR",
   BE: "EUR",
+  BG: "EUR",
   CY: "EUR",
   DE: "EUR",
   EE: "EUR",
@@ -38,7 +39,6 @@ const REGION_CURRENCY: Record<string, string> = {
   // Rest of Europe
   AL: "ALL",
   BA: "BAM",
-  BG: "BGN",
   CH: "CHF",
   CZ: "CZK",
   DK: "DKK",
@@ -115,7 +115,7 @@ const REGION_CURRENCY: Record<string, string> = {
  * "fr", "pt" and "ar" span continents, so none of them are here.
  */
 const LANGUAGE_CURRENCY: Record<string, string> = {
-  bg: "BGN",
+  bg: "EUR",
   cs: "CZK",
   da: "DKK",
   el: "EUR",
