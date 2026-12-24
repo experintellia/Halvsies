@@ -1,0 +1,191 @@
+// What one person does while another has something open, isn't there, or
+// hasn't heard yet. See helpers.ts for how several people share one chat.
+import { expect, test } from "@playwright/test";
+import {
+  addExpense,
+  confirmPayment,
+  deleteExpense,
+  expenseRow,
+  joinAs,
+  openEditExpense,
+  openNewExpense,
+  position,
+  sheet,
+  startGroup,
+  subpage,
+  tab,
+} from "./helpers";
+
+test("someone joining later sees the whole ledger, and isn't in the old splits", async ({
+  page: anna,
+  context,
+}) => {
+  const [ben] = await startGroup(anna, ["Ben"]);
+  await addExpense(anna, { amount: "60", title: "Dinner" });
+  await addExpense(ben, { amount: "20", title: "Taxi" });
+
+  const chloe = await joinAs(context, "Chloe");
+  await expect(expenseRow(chloe, "Dinner")).toContainText("Your share €0.00");
+  await expect(expenseRow(chloe, "Taxi")).toContainText("Ben paid");
+  await tab(chloe, "Balances");
+  await expect(chloe.locator(".hero")).toContainText("You're all square");
+  await expect(position(chloe, "Anna")).toContainText("+€20.00");
+  await expect(position(chloe, "Ben")).toContainText("-€20.00");
+
+  // From now on she is in: €30 between three.
+  await expect(anna.locator(".app-header")).toContainText("3 people");
+  await addExpense(anna, { amount: "30", title: "Museum" });
+  for (const [page, name] of [
+    [anna, "Chloe"],
+    [ben, "Chloe"],
+    [chloe, "You"],
+  ] as const) {
+    await tab(page, "Balances");
+    await expect(position(page, name)).toContainText("-€10.00");
+  }
+});
+
+test("someone who closed the app catches up on adds, edits, deletes and payments", async ({
+  page: anna,
+  context,
+}) => {
+  const [ben, chloe] = await startGroup(anna, ["Ben", "Chloe"]);
+  await addExpense(anna, { amount: "90", title: "Dinner" });
+  await addExpense(anna, { amount: "12", title: "Coffee" });
+  await expect(expenseRow(ben, "Coffee")).toBeVisible();
+  await ben.close();
+
+  const form = await openEditExpense(anna, "Dinner");
+  await form.getByLabel("Amount").first().fill("120");
+  await form.getByRole("button", { name: "Save" }).click();
+  await deleteExpense(chloe, "Coffee");
+  await addExpense(chloe, { amount: "30", title: "Taxi" });
+  // €120 by Anna, €30 by Chloe, €50 each: Chloe pays Anna the €20 she owes.
+  await tab(chloe, "Balances");
+  await chloe.getByRole("button", { name: "Pay Anna" }).click();
+  await confirmPayment(chloe);
+
+  const back = await joinAs(context, "Ben");
+  await expect(back.locator(".expense-row")).toHaveCount(2);
+  await expect(expenseRow(back, "Dinner")).toContainText("€120.00");
+  await expect(expenseRow(back, "Taxi")).toContainText("Chloe paid");
+  await tab(back, "Balances");
+  await expect(back.locator(".hero")).toContainText("You owe Anna");
+  await expect(back.locator(".hero-amount")).toHaveText("€50.00");
+  await expect(
+    back.getByRole("region", { name: "Recorded payments" }),
+  ).toContainText("Chloe paid Anna");
+
+  // …and is heard again.
+  await back.getByRole("button", { name: "Pay Anna" }).click();
+  await confirmPayment(back);
+  for (const page of [anna, chloe, back]) {
+    await tab(page, "Balances");
+    await expect(
+      page.getByRole("heading", { name: "All square" }),
+    ).toBeVisible();
+  }
+});
+
+test("two people editing the same expense keep both their changes", async ({
+  page: anna,
+}) => {
+  const [ben] = await startGroup(anna, ["Ben"]);
+  await addExpense(anna, { amount: "30", title: "Pizza" });
+
+  const annas = await openEditExpense(anna, "Pizza");
+  const bens = await openEditExpense(ben, "Pizza");
+  await annas.getByLabel("Title").fill("Pizza night");
+  await bens.getByLabel("Amount").first().fill("40");
+  await annas.getByRole("button", { name: "Save" }).click();
+  await expect(expenseRow(ben, "Pizza night")).toHaveCount(1);
+  // Ben's form was open before the new title arrived; he never touched it.
+  await bens.getByRole("button", { name: "Save" }).click();
+
+  for (const page of [anna, ben]) {
+    await expect(expenseRow(page, "Pizza night")).toContainText("€40.00");
+    await expect(page.locator(".expense-row")).toHaveCount(1);
+  }
+
+  // The same field: whoever saved last, on both screens.
+  const annas2 = await openEditExpense(anna, "Pizza night");
+  const bens2 = await openEditExpense(ben, "Pizza night");
+  await annas2.getByLabel("Amount").first().fill("50");
+  await bens2.getByLabel("Amount").first().fill("60");
+  await annas2.getByRole("button", { name: "Save" }).click();
+  await expect(expenseRow(ben, "Pizza night")).toContainText("€50.00");
+  await bens2.getByRole("button", { name: "Save" }).click();
+  for (const page of [anna, ben]) {
+    await expect(expenseRow(page, "Pizza night")).toContainText("€60.00");
+  }
+});
+
+test("an update arriving mid-form keeps the typed text, the caret and the focus", async ({
+  page: anna,
+  context,
+}) => {
+  const [ben] = await startGroup(anna, ["Ben"]);
+  const form = await openNewExpense(ben);
+  const amount = form.getByLabel("Amount").first();
+  const title = form.getByLabel("Title");
+
+  // Half an amount: "12," is not yet what the field would format 12 as.
+  await amount.pressSequentially("12,");
+  await addExpense(anna, { amount: "5", title: "Gum" });
+  await expect(expenseRow(ben, "Gum")).toHaveCount(1);
+  await expect(amount).toBeFocused();
+  await expect(amount).toHaveValue("12,");
+  // The keyboard, not the locator: the locator would focus the field itself.
+  await ben.keyboard.type("5");
+  await expect(amount).toHaveValue("12,5");
+
+  // Mid-word in the title, as someone joins and the form grows a row.
+  await title.pressSequentially("Dinr");
+  await ben.keyboard.press("ArrowLeft");
+  await joinAs(context, "Chloe");
+  await expect(form.getByRole("checkbox")).toHaveCount(3);
+  await expect(title).toBeFocused();
+  await ben.keyboard.type("ne");
+  await expect(title).toHaveValue("Dinner");
+
+  await form.getByRole("button", { name: "Save" }).click();
+  await expect(expenseRow(anna, "Dinner")).toContainText("€12.50");
+});
+
+test("an expense deleted by someone else while its details are open", async ({
+  page: anna,
+}) => {
+  const [ben] = await startGroup(anna, ["Ben"]);
+  await addExpense(anna, { amount: "30", title: "Pizza" });
+  await addExpense(anna, { amount: "10", title: "Beer" });
+  await expenseRow(ben, "Pizza").click();
+  await expect(sheet(ben)).toContainText("€30.00");
+
+  await deleteExpense(anna, "Pizza");
+  await expect(ben.locator(".sheet")).toHaveCount(0);
+  await expect(expenseRow(ben, "Pizza")).toHaveCount(0);
+
+  // Nothing left covering the list: the next one opens as usual.
+  await expenseRow(ben, "Beer").click();
+  await expect(sheet(ben).locator(".sheet-title")).toHaveText("Beer");
+});
+
+test("an expense deleted by someone else while its edit form is open stays deleted", async ({
+  page: anna,
+}) => {
+  const [ben] = await startGroup(anna, ["Ben"]);
+  await addExpense(anna, { amount: "30", title: "Pizza" });
+  const form = await openEditExpense(ben, "Pizza");
+  await form.getByLabel("Title").fill("Pizza and beer");
+
+  await deleteExpense(anna, "Pizza");
+  await expect(ben.locator(".subpage")).toHaveCount(0);
+  for (const page of [anna, ben]) {
+    await expect(
+      page.getByRole("heading", { name: "No expenses yet" }),
+    ).toBeVisible();
+  }
+  // The next form is a new expense, with nothing left over from that one.
+  const next = await openNewExpense(ben);
+  await expect(next.getByLabel("Amount").first()).toHaveValue("");
+});
