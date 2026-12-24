@@ -601,10 +601,24 @@ export function createDoc() {
     return fitExactSplit({ ...e, ...edits });
   }
 
-  /** Store a whole expense; edits made to a previous version no longer apply. */
-  function putExpense(e: Expense): void {
+  /**
+   * Store a whole expense; edits made to a previous version no longer apply.
+   * What it changes about `prev`, the version it replaces, is stored as edits
+   * of its own: if someone edits another field at the same moment, their entry
+   * (which has the old values) may be the one that is kept.
+   */
+  function putExpense(e: Expense, prev?: Expense): void {
     yExpenses.set(e.id, e);
     dropEdits(e.id);
+    if (prev) putEdits(e.id, expenseChanges(prev, e));
+  }
+
+  function putEdits(id: ExpenseId, patch: ExpensePatch): void {
+    for (const field of EDITABLE) {
+      if (has(patch, field)) {
+        yExpenseEdits.set(editKey(id, field), { value: patch[field] });
+      }
+    }
   }
 
   function dropEdits(id: ExpenseId): void {
@@ -733,11 +747,7 @@ export function createDoc() {
       editedAt: now,
     });
     doc.transact(() => {
-      for (const field of EDITABLE) {
-        if (has(patch, field)) {
-          yExpenseEdits.set(editKey(id, field), { value: patch[field] });
-        }
-      }
+      putEdits(id, patch);
       // The entry too: it brings the expense back, complete, if someone
       // deletes it at the same moment.
       yExpenses.set(id, next);
@@ -1025,6 +1035,9 @@ export function createDoc() {
         .filter((m) => !m.isVirtual)
         .map((m) => [m.id, m]),
     );
+    const before = new Map(
+      [...yExpenses.values()].map((e) => [e.id, readExpense(e)]),
+    );
     doc.transact(() => {
       if (!opts?.merge) {
         clear(ySettings);
@@ -1062,7 +1075,9 @@ export function createDoc() {
       for (const [id, p] of Object.entries(snap.profiles)) {
         yProfiles.set(id, p);
       }
-      for (const e of Object.values(snap.expenses)) putExpense(e);
+      for (const e of Object.values(snap.expenses)) {
+        putExpense(e, before.get(e.id));
+      }
       for (const s of Object.values(snap.settlements)) {
         ySettlements.set(s.id, s);
       }

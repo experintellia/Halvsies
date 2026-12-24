@@ -27,6 +27,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The same payment recorded by both sides while one is offline counts once.
 - People who claim each other as "That's me" at the same moment after an import
   no longer vanish from the group, and nobody's balance moves.
+- Restoring a backup keeps the restored amounts when someone edits another
+  field of the same expense at the same time.
 
 ## [0.3.0] — 2026-10-14
 

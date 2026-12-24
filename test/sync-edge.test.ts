@@ -572,6 +572,24 @@ bothOrders("restoring a backup while others write (%s)", (_, ca, cb) => {
       expectAgreement(a, b);
     });
 
+    it("keeps both what it restored and a rename made meanwhile", () => {
+      const [a, b] = pair([ca, cb], (s) => s.addExpense(expense("001")));
+      const backup = a.exportSnapshot();
+      b.updateExpense("001", { amountCents: 1, payerId: BOB }, 10); // oops
+      syncAll(a, b);
+      a.importSnapshot(backup, { merge });
+      b.updateExpense("001", { title: "Dinner" }, 11);
+      syncAll(a, b);
+
+      expect(a.listExpenses()).toHaveLength(1);
+      expect(a.listExpenses()[0]).toMatchObject({
+        title: "Dinner",
+        amountCents: 3000,
+        payerId: ANNA,
+      });
+      expectAgreement(a, b);
+    });
+
     it("two people restoring the same file get it once", () => {
       const [a, b] = pair([ca, cb], (s) => {
         s.addExpense(expense("001"));
