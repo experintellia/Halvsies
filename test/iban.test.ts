@@ -89,3 +89,38 @@ describe("isValidBic", () => {
     expect(isValidBic("DEUTDEFF12")).toBe(false); // 10 chars
   });
 });
+
+// The examples of the SWIFT IBAN registry, for countries whose IBANs are the
+// shortest, the longest, or carry letters.
+describe("registry examples", () => {
+  const REGISTRY = [
+    "NO93 8601 1117 947",
+    "BE68 5390 0754 7034",
+    "CZ65 0800 0000 1920 0014 5399",
+    "CH93 0076 2011 6238 5295 7",
+    "SE45 5000 0000 0583 9825 7466",
+    "IT60 X054 2811 1010 0000 0123 456",
+    "MT84 MALT 0110 0001 2345 MTLC AST0 01S",
+  ];
+
+  it("are valid, and print the way the registry prints them", () => {
+    for (const iban of REGISTRY) {
+      expect(isValidIban(iban)).toBe(true);
+      expect(formatIban(normalizeIban(iban))).toBe(iban);
+    }
+  });
+
+  // Swapping neighbours is the typo people make, and mod 97 finds all of them.
+  it("are invalid with any two different neighbouring digits swapped", () => {
+    for (const printed of REGISTRY) {
+      const iban = normalizeIban(printed);
+      for (let i = 4; i < iban.length - 1; i++) {
+        const [a, b] = [iban[i], iban[i + 1]];
+        if (a === b || !/\d\d/.test(a + b)) continue;
+        expect(isValidIban(iban.slice(0, i) + b + a + iban.slice(i + 2))).toBe(
+          false,
+        );
+      }
+    }
+  });
+});

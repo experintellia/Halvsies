@@ -1,6 +1,12 @@
 import { describe, it, expect } from "vitest";
 
-import { netBalances, splitShares, validateSplit } from "../src/state/balances";
+import {
+  MAX_AMOUNT_CENTS,
+  fitExactSplit,
+  netBalances,
+  splitShares,
+  validateSplit,
+} from "../src/state/balances";
 import type { Expense, MemberId, Settlement, Split } from "../src/state/model";
 
 const NOBODY: MemberId[] = [];
@@ -403,5 +409,92 @@ describe("property checks (seeded)", () => {
 
       expect(sum(netBalances(expenses, settlements, members))).toBe(0);
     }
+  });
+});
+
+describe("splitShares: weights at the edges", () => {
+  const byWeight = (amountCents: number, entries: Record<MemberId, number>) =>
+    splitShares(expense("e1", amountCents, "a", { mode: "weights", entries }), [
+      "a",
+    ]);
+
+  // 5 cents by 1:8:8:8 is 0.2, 1.6, 1.6, 1.6. Rounded that is 0+2+2+2, one
+  // cent too many, and it must not come off the member who already pays 0:
+  // a share of -1 is a credit nobody gave them.
+  it("never takes a rounding cent from a member whose share is zero", () => {
+    expect(byWeight(5, { a: 1, b: 8, c: 8, d: 8 })).toEqual({
+      a: 0,
+      b: 1,
+      c: 2,
+      d: 2,
+    });
+  });
+
+  it("splits by proportion when the weights are too big to multiply", () => {
+    // Both pass validateSplit, so a backup file can carry them. 1e300 * cents
+    // overflows to Infinity; 1e308 + 1e308 already does.
+    expect(byWeight(MAX_AMOUNT_CENTS, { a: 1e300 })).toEqual({
+      a: MAX_AMOUNT_CENTS,
+    });
+    expect(byWeight(1000, { a: 1e308, b: 1e308 })).toEqual({ a: 500, b: 500 });
+    expect(byWeight(1000, { a: 0, b: 1e308, c: 1e308 })).toEqual({
+      a: 0,
+      b: 500,
+      c: 500,
+    });
+  });
+
+  it("keeps every share within a cent or so of its proportion (seeded)", () => {
+    const rand = rng(5);
+    for (let round = 0; round < 500; round++) {
+      const n = 1 + Math.floor(rand() * 8);
+      // Small amounts and lopsided weights, where rounding bites hardest.
+      const amount = 1 + Math.floor(rand() * 40);
+      const entries: Record<MemberId, number> = {};
+      for (let i = 0; i < n; i++) entries[`m${i}`] = Math.floor(rand() * 30);
+      entries.m0 += 1;
+      const total = sum(entries);
+
+      const shares = byWeight(amount, entries);
+      expect(sum(shares)).toBe(amount);
+      for (const id of Object.keys(entries)) {
+        expect(Number.isInteger(shares[id])).toBe(true);
+        expect(shares[id]).toBeGreaterThanOrEqual(0);
+        if (entries[id] === 0) expect(shares[id]).toBe(0);
+        // Half a cent of rounding plus at most one cent of drift.
+        const ideal = (amount * entries[id]) / total;
+        expect(Math.abs(shares[id] - ideal)).toBeLessThanOrEqual(1.5);
+      }
+    }
+  });
+});
+
+describe("fitExactSplit", () => {
+  const exact = (amountCents: number, entries: Record<MemberId, number>) =>
+    expense("e1", amountCents, "a", { mode: "exact", entries });
+
+  it("returns the same expense when the parts already add up", () => {
+    const e = exact(1000, { a: 400, b: 600 });
+    expect(fitExactSplit(e)).toBe(e);
+  });
+
+  it("scales the parts to a new total, keeping their proportion", () => {
+    expect(
+      fitExactSplit(exact(2000, { a: 250, b: 750 })).split.entries,
+    ).toEqual({ a: 500, b: 1500 });
+  });
+
+  it("splits evenly when every part is zero", () => {
+    expect(fitExactSplit(exact(1001, { a: 0, b: 0 })).split).toEqual({
+      mode: "exact",
+      entries: { a: 501, b: 500 },
+    });
+  });
+
+  it("leaves other modes and an empty split alone", () => {
+    const even = expense("e1", 10, "a", { mode: "even", entries: { a: 7 } });
+    expect(fitExactSplit(even)).toBe(even);
+    const nobody = exact(10, {});
+    expect(fitExactSplit(nobody)).toBe(nobody);
   });
 });

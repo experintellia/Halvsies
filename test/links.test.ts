@@ -251,6 +251,26 @@ describe("cryptoLink", () => {
     expect(m?.url).toBe("bitcoin:bc1qexampleaddr");
   });
 
+  // Wallets often copy the whole URI. Kept as is, it became
+  // "bitcoin:bitcoin%3Abc1…", which no wallet opens.
+  it("accepts a pasted payment URI and keeps only its address", () => {
+    const link = (address: string, network: "bitcoin" | "monero") =>
+      cryptoLink({ label: "L", address, network }, "", "");
+    for (const pasted of [
+      "bitcoin:bc1qexampleaddr",
+      "BITCOIN:bc1qexampleaddr",
+      " bitcoin:bc1qexampleaddr?amount=0.5&label=Anna ",
+    ]) {
+      const m = link(pasted, "bitcoin");
+      expect(m?.url).toBe("bitcoin:bc1qexampleaddr");
+      expect(m?.rawAddress).toBe("bc1qexampleaddr");
+    }
+    expect(link("monero:4AddrExample", "monero")?.url).toBe(
+      "monero:4AddrExample",
+    );
+    expect(link("bitcoin:", "bitcoin")).toBeNull();
+  });
+
   it("returns null when there is no URI scheme or no address", () => {
     expect(
       cryptoLink({ label: "L", address: "a", network: "other" }, "", ""),
@@ -380,6 +400,108 @@ describe("custom template", () => {
       ),
     ).toBeNull();
   });
+});
+
+describe("free text stays inside its own parameter", () => {
+  // Each would end the parameter, or the URL, if it went in unescaped.
+  const nasty = "Tom & Zoë?am=1&cu=USD #50% +/\"'🍕{amount}";
+
+  it("in a UPI link, where a second am= would change the amount", () => {
+    const url = upiLink("anna@upi", nasty, 2350, "INR", nasty)!.url;
+    const params = new URLSearchParams(url.split("?").slice(1).join("?"));
+    expect([...params.keys()]).toEqual(["pa", "pn", "am", "cu", "tn"]);
+    expect(params.get("pa")).toBe("anna@upi");
+    expect(params.get("pn")).toBe(nasty);
+    expect(params.get("am")).toBe("23.50");
+    expect(params.get("cu")).toBe("INR");
+    expect(params.get("tn")).toBe(nasty);
+  });
+
+  it("in a Monzo, bunq and Monero link", () => {
+    const monzo = new URL(monzoLink("anna", 2350, "GBP", nasty)!.url);
+    expect(monzo.pathname).toBe("/anna/23.50");
+    expect([...monzo.searchParams]).toEqual([["d", nasty]]);
+    expect(monzo.hash).toBe("");
+
+    const bunq = new URL(bunqLink("anna", 2350, "EUR", nasty)!.url);
+    const segments = bunq.pathname.split("/");
+    expect(segments).toHaveLength(4);
+    expect(segments[2]).toBe("23.50");
+    expect(decodeURIComponent(segments[3])).toBe(nasty);
+    expect(bunq.search + bunq.hash).toBe("");
+
+    const monero = cryptoLink(
+      { label: "Monero", address: "4Addr", network: "monero" },
+      nasty,
+      nasty,
+    )!.url;
+    expect([...new URLSearchParams(monero.split("?")[1])]).toEqual([
+      ["tx_description", nasty],
+      ["recipient_name", nasty],
+    ]);
+  });
+
+  it("in a custom link, without filling in a placeholder it contains", () => {
+    const m = customLink(
+      {
+        id: "c",
+        label: "",
+        urlTemplate:
+          "https://pay.example/?a={amount}&c={currency}&r={ref}&b={amount}",
+      },
+      2350,
+      "CHF",
+      nasty,
+    )!;
+    expect([...new URL(m.url).searchParams]).toEqual([
+      ["a", "23.50"],
+      ["c", "CHF"],
+      ["r", nasty],
+      ["b", "23.50"], // every occurrence, not only the first
+    ]);
+    expect(m.label).toBe("Custom"); // a button needs some name
+  });
+});
+
+describe("limits, to the cent", () => {
+  it("Monzo takes £1 and £100, but not a penny outside", () => {
+    expect(monzoLink("anna", 99, "GBP", "x")).toBeNull();
+    expect(monzoLink("anna", 100, "GBP", "x")?.url).toContain("/1.00?");
+    expect(monzoLink("anna", 10000, "GBP", "x")?.url).toContain("/100.00?");
+    expect(monzoLink("anna", 10001, "GBP", "x")).toBeNull();
+  });
+
+  it("writes the largest amount without separators or an exponent", () => {
+    expect(amountForUrl(99999999999)).toBe("999999999.99");
+    expect(paypalLink("anna", 99999999999, "EUR")?.url).toBe(
+      "https://paypal.me/anna/999999999.99EUR",
+    );
+  });
+});
+
+// A profile is written by someone else, maybe with an older version or by
+// hand. Every bad field is left out, and none takes the good ones with it.
+it("paymentMethodsFor leaves out every unusable handle, and only those", () => {
+  const bad: PaymentProfile = {
+    paypalMe: "a b",
+    revolutTag: "x",
+    wiseTag: "a b",
+    venmo: "a b",
+    monzoMe: "a b",
+    bunqMe: "a b",
+    cashtag: "a b",
+    upiVpa: "anna",
+    crypto: { label: "Bitcoin", address: " ", network: "bitcoin" },
+    customs: [{ id: "c", label: "x", urlTemplate: "nope" }],
+  };
+  for (const currency of ["EUR", "GBP", "USD", "INR"]) {
+    expect(paymentMethodsFor(bad, 2350, currency, "r", "Anna")).toEqual([]);
+    expect(
+      paymentMethodsFor({ ...bad, paypalMe: "anna" }, 2350, currency, "r").map(
+        (m) => m.id,
+      ),
+    ).toEqual(["paypal"]);
+  }
 });
 
 describe("security: malicious profile fields never escape the intended host", () => {

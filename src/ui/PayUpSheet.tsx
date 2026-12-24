@@ -16,7 +16,7 @@ import {
   now,
   recordPayment,
 } from "../state/doc";
-import { formatMoney, type Transfer } from "../state/model";
+import { formatMoney, todayISO, type Transfer } from "../state/model";
 import { paymentMethodsFor, type PayMethod } from "../pay/links";
 import { epcReference } from "../pay/epcqr";
 import { bankQr } from "../pay/bankqr";
@@ -281,7 +281,7 @@ export function PayUpSheet({
       toId: transfer.toId,
       amountCents: transfer.amountCents,
       method: usedMethod,
-      date: new Date(now()).toISOString().slice(0, 10),
+      date: todayISO(now()),
       createdBy: self || transfer.fromId,
     });
     onClose();

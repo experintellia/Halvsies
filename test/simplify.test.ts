@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { simplifyDebts } from "../src/state/simplify";
-import type { MemberId, Transfer } from "../src/state/model";
+import { netBalances } from "../src/state/balances";
+import type { Expense, MemberId, Transfer } from "../src/state/model";
 
 function apply(
   balances: Record<MemberId, number>,
@@ -88,6 +89,66 @@ describe("simplifyDebts", () => {
 
   it("throws when balances do not sum to zero", () => {
     expect(() => simplifyDebts({ a: -50, b: 40 })).toThrow(/sum to 0/);
+  });
+
+  // From a ledger rather than made-up balances: what the Balances tab shows.
+  it("settles random ledgers without sending anyone's money in circles", () => {
+    const rand = prng(20261224);
+    const pick = (n: number) => Math.floor(rand() * n);
+    for (let round = 0; round < 200; round++) {
+      const ids = Array.from({ length: 2 + pick(7) }, (_, i) => `m${i}`);
+      const expenses: Expense[] = Array.from(
+        { length: 1 + pick(6) },
+        (_, i) => {
+          const payerId = ids[pick(ids.length)];
+          const entries: Record<MemberId, number> = {
+            [ids[pick(ids.length)]]: 1,
+          };
+          for (const id of ids) if (rand() < 0.5) entries[id] = 1 + pick(4);
+          return {
+            id: `e${i}`,
+            title: "",
+            amountCents: 1 + pick(50000),
+            payerId,
+            split: { mode: rand() < 0.5 ? "even" : "weights", entries },
+            date: "2026-12-24",
+            createdBy: payerId,
+            editedAt: 0,
+          };
+        },
+      );
+      const balances = netBalances(expenses, [], ids);
+      const transfers = simplifyDebts(balances);
+
+      const paid: Record<MemberId, number> = {};
+      const got: Record<MemberId, number> = {};
+      for (const t of transfers) {
+        paid[t.fromId] = (paid[t.fromId] ?? 0) + t.amountCents;
+        got[t.toId] = (got[t.toId] ?? 0) + t.amountCents;
+      }
+      // Whoever owes pays exactly that and receives nothing, and vice versa.
+      for (const id of ids) {
+        expect(paid[id] ?? 0).toBe(Math.max(0, -balances[id]));
+        expect(got[id] ?? 0).toBe(Math.max(0, balances[id]));
+      }
+
+      // Another peer holds the same ledger in another order.
+      const shuffled = [...expenses].reverse();
+      expect(
+        simplifyDebts(netBalances(shuffled, [], [...ids].reverse())),
+      ).toEqual(transfers);
+
+      // Recording every suggested payment leaves nothing to pay.
+      const settlements = transfers.map((t, i) => ({
+        ...t,
+        id: `s${i}`,
+        date: "2026-12-24",
+        createdBy: t.fromId,
+      }));
+      expect(simplifyDebts(netBalances(expenses, settlements, ids))).toEqual(
+        [],
+      );
+    }
   });
 
   it("zeroes random zero-sum balance maps within n-1 transfers", () => {

@@ -60,10 +60,10 @@ export function ProfileForm({ memberId }: ProfileFormProps = {}) {
   const settings = useDocValue(getSettings);
   const profile = useDocValue(() => (self ? getProfile(self) : undefined));
   const me = useDocValue(() => (self ? getMember(self) : undefined));
-  // Lazily seeded once: this component unmounts/remounts with the tab, so a
-  // fresh visit always starts from the current doc state without needing a
-  // continuous sync effect that could clobber an in-progress edit.
-  const [note, setNote] = useState(profile?.note ?? "");
+  // The note while it is being typed, null otherwise: then the field shows the
+  // stored one, which can change under it (an import, or someone else editing
+  // the same hand-added member), and leaving the field must not undo that.
+  const [note, setNote] = useState<string | null>(null);
   const [wizard, setWizard] = useState<WizardTarget | "new" | null>(null);
   const [previewing, setPreviewing] = useState(false);
   const noteId = useId();
@@ -254,10 +254,14 @@ export function ProfileForm({ memberId }: ProfileFormProps = {}) {
       <textarea
         className="note-input"
         aria-labelledby={noteId}
-        value={note}
+        value={note ?? current.note ?? ""}
         placeholder="e.g. IBAN please, PayPal charges me a fee"
         onInput={(e) => setNote(textValue(e))}
-        onBlur={() => save({ ...current, note: note.trim() || undefined })}
+        onBlur={() => {
+          if (note === null) return;
+          save({ ...current, note: note.trim() || undefined });
+          setNote(null);
+        }}
       />
 
       {self && (rows.length > 0 || current.note) && (

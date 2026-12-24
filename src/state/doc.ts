@@ -538,18 +538,21 @@ export function createDoc() {
   }
 
   /** The roster: claimed members (tombstones) are not in it. */
-  const listMembers = (): Member[] =>
-    [...yMembers.values()].filter((m) => !m.mergedInto).sort(byId);
+  function listMembers(): Member[] {
+    const into = claimMarks();
+    return [...yMembers.values()].filter((m) => !into.has(m.id)).sort(byId);
+  }
   const getMember = (id: MemberId): Member | undefined => yMembers.get(id);
   const getProfile = (id: MemberId): PaymentProfile | undefined =>
     yProfiles.get(id);
 
   /**
-   * Claimed id → who claimed it, chains followed. The ledger is stored as
-   * written and read through this, so a claim never rewrites an expense —
-   * an expense a peer adds or edits concurrently still lands on the claimer.
+   * Claimed id → who claimed it, for the claims that count. After an import,
+   * people who have not seen each other open the app can claim each other at
+   * the same moment. Whoever claims has opened the app, so everyone in such a
+   * circle is somebody of their own: none of those claims counts.
    */
-  function claims(): Array<[MemberId, MemberId]> {
+  function claimMarks(): Map<MemberId, MemberId> {
     const into = new Map<MemberId, MemberId>();
     for (const m of yMembers.values()) {
       // Only into someone on file: a crafted target ("constructor", a
@@ -558,15 +561,31 @@ export function createDoc() {
         into.set(m.id, m.mergedInto);
       }
     }
+    const inCircle = [...into.keys()].filter((start) => {
+      const seen = new Set<MemberId>();
+      let id = into.get(start);
+      while (id !== undefined && id !== start && !seen.has(id)) {
+        seen.add(id);
+        id = into.get(id);
+      }
+      return id === start;
+    });
+    for (const id of inCircle) into.delete(id);
+    return into;
+  }
+
+  /**
+   * claimMarks() with chains followed. The ledger is stored as written and
+   * read through this, so a claim never rewrites an expense — an expense a
+   * peer adds or edits concurrently still lands on the claimer.
+   */
+  function claims(): Array<[MemberId, MemberId]> {
+    const into = claimMarks();
     const resolve = (id: MemberId): MemberId => {
-      // Bounded: a cycle can only come from a crafted doc, never from a claim.
-      for (let i = 0; i < 16 && into.has(id); i++) id = into.get(id)!;
+      while (into.has(id)) id = into.get(id)!; // ends: no circles in there
       return id;
     };
-    return [...into.keys()]
-      .sort()
-      .map((from): [MemberId, MemberId] => [from, resolve(from)])
-      .filter(([from, to]) => from !== to);
+    return [...into.keys()].sort().map((from) => [from, resolve(from)]);
   }
 
   const editKey = (id: ExpenseId, field: string): string => `${id}|${field}`;
@@ -582,10 +601,24 @@ export function createDoc() {
     return fitExactSplit({ ...e, ...edits });
   }
 
-  /** Store a whole expense; edits made to a previous version no longer apply. */
-  function putExpense(e: Expense): void {
+  /**
+   * Store a whole expense; edits made to a previous version no longer apply.
+   * What it changes about `prev`, the version it replaces, is stored as edits
+   * of its own: if someone edits another field at the same moment, their entry
+   * (which has the old values) may be the one that is kept.
+   */
+  function putExpense(e: Expense, prev?: Expense): void {
     yExpenses.set(e.id, e);
     dropEdits(e.id);
+    if (prev) putEdits(e.id, expenseChanges(prev, e));
+  }
+
+  function putEdits(id: ExpenseId, patch: ExpensePatch): void {
+    for (const field of EDITABLE) {
+      if (has(patch, field)) {
+        yExpenseEdits.set(editKey(id, field), { value: patch[field] });
+      }
+    }
   }
 
   function dropEdits(id: ExpenseId): void {
@@ -714,11 +747,7 @@ export function createDoc() {
       editedAt: now,
     });
     doc.transact(() => {
-      for (const field of EDITABLE) {
-        if (has(patch, field)) {
-          yExpenseEdits.set(editKey(id, field), { value: patch[field] });
-        }
-      }
+      putEdits(id, patch);
       // The entry too: it brings the expense back, complete, if someone
       // deletes it at the same moment.
       yExpenses.set(id, next);
@@ -789,7 +818,7 @@ export function createDoc() {
    */
   function renameMember(id: MemberId, name: string): string | null {
     const prev = yMembers.get(id);
-    if (!prev || prev.mergedInto) return null;
+    if (!prev || claimMarks().has(id)) return null;
     if (!prev.isVirtual) return NOT_VIRTUAL_RENAME;
     const trimmed = name.trim();
     if (!trimmed) return "a name cannot be empty";
@@ -814,7 +843,7 @@ export function createDoc() {
   function removeMember(id: MemberId): string | null {
     const prev = yMembers.get(id);
     // A merged member's entry is what routes their ledger to the claimer.
-    if (!prev || prev.mergedInto) return null;
+    if (!prev || claimMarks().has(id)) return null;
     if (!prev.isVirtual) return NOT_VIRTUAL_REMOVE;
     const blocked = removalBlockedBy(id, listExpenses(), listSettlements());
     if (blocked) return blocked;
@@ -916,7 +945,9 @@ export function createDoc() {
   function claimMember(id: MemberId): string | null {
     const target = yMembers.get(id);
     if (!selfId) return "you are not registered in this group yet";
-    if (!target || target.mergedInto) return "they are no longer in this group";
+    if (!target || claimMarks().has(id)) {
+      return "they are no longer in this group";
+    }
     if (!target.isVirtual || id === selfId) {
       return "only someone added by hand or imported can be merged into you";
     }
@@ -1004,6 +1035,9 @@ export function createDoc() {
         .filter((m) => !m.isVirtual)
         .map((m) => [m.id, m]),
     );
+    const before = new Map(
+      [...yExpenses.values()].map((e) => [e.id, readExpense(e)]),
+    );
     doc.transact(() => {
       if (!opts?.merge) {
         clear(ySettings);
@@ -1041,7 +1075,9 @@ export function createDoc() {
       for (const [id, p] of Object.entries(snap.profiles)) {
         yProfiles.set(id, p);
       }
-      for (const e of Object.values(snap.expenses)) putExpense(e);
+      for (const e of Object.values(snap.expenses)) {
+        putExpense(e, before.get(e.id));
+      }
       for (const s of Object.values(snap.settlements)) {
         ySettlements.set(s.id, s);
       }

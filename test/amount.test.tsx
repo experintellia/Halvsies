@@ -16,11 +16,53 @@ describe("parseAmountInput", () => {
   });
 
   it("truncates a third decimal instead of rounding up", () => {
-    expect(parseAmountInput("12.999")).toBe(1299);
+    expect(parseAmountInput("0.999")).toBe(99);
+    expect(parseAmountInput("1234.999")).toBe(123499);
+    expect(parseAmountInput("1,234.999")).toBe(123499);
+  });
+
+  it("reads groups of three digits as thousands", () => {
+    expect(parseAmountInput("12,000")).toBe(1200000);
+    expect(parseAmountInput("12.000")).toBe(1200000);
+    expect(parseAmountInput("¥1,500")).toBe(150000);
+    expect(parseAmountInput("1.234.567")).toBe(123456700);
+    expect(parseAmountInput("1.234,56")).toBe(123456);
+    expect(parseAmountInput("1,234,567.89")).toBe(123456789);
+  });
+
+  // Thousands separators next to a decimal part, as pasted from a bank or a
+  // bill: German, English, French, Swiss.
+  it.each([
+    ["1.234,56", 123456],
+    ["1,234.56", 123456],
+    ["1.234.567,89", 123456789],
+    ["1 234,50", 123450],
+    ["1\u00a0234,50\u00a0€", 123450],
+    ["1'234.50", 123450],
+  ])("reads %s with its thousands separators", (text, cents) => {
+    expect(parseAmountInput(text)).toBe(cents);
+  });
+
+  it("reads an amount that is still being typed", () => {
+    expect(parseAmountInput("12,")).toBe(1200);
+    expect(parseAmountInput(",5")).toBe(50);
+    expect(parseAmountInput("007")).toBe(700);
+  });
+
+  it("takes the largest bookable amount and refuses one cent more", () => {
+    expect(parseAmountInput("999999999,99")).toBe(99999999999);
+    expect(parseAmountInput("1000000000")).toBeNull();
+    expect(parseAmountInput("9".repeat(400))).toBeNull(); // Infinity
   });
 
   it("strips currency symbols and spaces", () => {
     expect(parseAmountInput("€ 12,50")).toBe(1250);
+  });
+
+  it("does not read an abbreviation's dot as the decimal separator", () => {
+    expect(parseAmountInput("Rs.500")).toBe(50000);
+    expect(parseAmountInput("12.50 kr.")).toBe(1250);
+    expect(parseAmountInput("Fr. 12,50")).toBe(1250);
   });
 
   it("treats an empty string as zero", () => {

@@ -186,3 +186,12 @@ export function hasPaymentDetails(p: PaymentProfile | undefined): boolean {
       (!Array.isArray(v) || v.length > 0),
   );
 }
+
+/** Local date (not UTC) as "YYYY-MM-DD", from a ms timestamp passed in. */
+export function todayISO(ms: number): string {
+  const d = new Date(ms);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}

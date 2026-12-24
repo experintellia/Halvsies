@@ -1,13 +1,14 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   COMMON_CURRENCIES,
   currencyCodes,
   currencyName,
+  deviceLocales,
   regionOf,
   searchCurrencies,
   suggestCurrency,
 } from "../src/state/currency";
-import { isCurrencyCode } from "../src/state/model";
+import { formatMoney, isCurrencyCode } from "../src/state/model";
 
 describe("regionOf", () => {
   it("finds the region subtag wherever it sits", () => {
@@ -22,6 +23,18 @@ describe("regionOf", () => {
     expect(regionOf("")).toBeUndefined();
     // "419" (Latin America) is a UN M49 region, which this app doesn't map.
     expect(regionOf("es-419")).toBeUndefined();
+  });
+});
+
+// After a single-letter subtag come settings (RFC 5646 section 2.2.6), not places:
+// "co" is a sort order there, not Colombia, and "ca" a calendar, not Canada.
+describe("regionOf with extensions", () => {
+  it("ignores everything after a singleton", () => {
+    expect(regionOf("de-u-co-phonebk")).toBeUndefined();
+    expect(regionOf("en-u-ca-gregory")).toBeUndefined();
+    expect(regionOf("en-x-us")).toBeUndefined();
+    expect(regionOf("en-GB-u-ca-gregory")).toBe("GB");
+    expect(suggestCurrency(["ja-u-ca-japanese"])).toBe("JPY");
   });
 });
 
@@ -42,6 +55,12 @@ describe("suggestCurrency", () => {
     expect(suggestCurrency(["de-CH"])).toBe("CHF");
     expect(suggestCurrency(["de", "de-CH"])).toBe("CHF");
     expect(suggestCurrency(["en", "en-GB"])).toBe("GBP");
+  });
+
+  // Bulgaria has used the euro since 1 January 2026.
+  it("suggests the euro in Bulgaria", () => {
+    expect(suggestCurrency(["bg-BG"])).toBe("EUR");
+    expect(suggestCurrency(["bg"])).toBe("EUR");
   });
 
   it("falls back to the language only where one country owns it", () => {
@@ -148,5 +167,53 @@ describe("searchCurrencies", () => {
         expect(subset).toContain(hit);
       }
     }
+  });
+});
+
+// Amounts are stored in hundredths in every currency, so a currency without
+// decimals must still show whole units, not a hundred times too much.
+describe("formatMoney", () => {
+  const plain = (cents: number, code: string) =>
+    formatMoney(cents, code, "en-US").replace(/\s/g, " ");
+
+  it("shows no decimals where the currency has none", () => {
+    expect(plain(150000, "JPY")).toBe("¥1,500");
+    expect(plain(150000, "KRW")).toBe("₩1,500");
+  });
+
+  it("shows three where it has three", () => {
+    expect(plain(1250, "KWD")).toBe("KWD 12.500");
+  });
+
+  it("is exact at the largest amount and keeps the sign", () => {
+    expect(plain(99999999999, "USD")).toBe("$999,999,999.99");
+    expect(plain(-5, "USD")).toBe("-$0.05");
+  });
+});
+
+// Older webviews lack both Intl features this leans on.
+describe("on an engine without the newer Intl APIs", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  });
+
+  it("offers the common currencies, and the bare code as the name", async () => {
+    vi.stubGlobal("Intl", { NumberFormat: Intl.NumberFormat });
+    vi.resetModules(); // names are cached per module
+    const old = await import("../src/state/currency");
+    const codes = old.currencyCodes("XTS");
+    expect(codes).toEqual([...COMMON_CURRENCIES, "XTS"].sort());
+    expect(old.currencyName("EUR", ["en"])).toBeUndefined();
+    expect(old.searchCurrencies(codes, "sek", ["en"])).toEqual(["SEK"]);
+  });
+
+  it("reads the device language from whichever property there is", () => {
+    vi.stubGlobal("navigator", { languages: [], language: "sv-SE" });
+    expect(deviceLocales()).toEqual(["sv-SE"]);
+    vi.stubGlobal("navigator", {});
+    expect(deviceLocales()).toEqual([]);
+    vi.stubGlobal("navigator", undefined);
+    expect(deviceLocales()).toEqual([]);
   });
 });

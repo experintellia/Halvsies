@@ -4,7 +4,7 @@
 // then the transfers between other members. Tapping any transfer opens
 // PayUpSheet — pay mode when the debt runs from you, request mode otherwise
 // (see PayUpSheet.tsx for how that also covers a transfer between two others).
-import { useState } from "preact/hooks";
+import { useLayoutEffect, useState } from "preact/hooks";
 import {
   getSettings,
   listExpenses,
@@ -55,7 +55,11 @@ export function Balances() {
   const myCents = self ? (balances[self] ?? 0) : 0;
 
   const memberOf = (id: string): Member =>
-    members.find((m) => m.id === id) ?? { id, name: id, isVirtual: false };
+    members.find((m) => m.id === id) ?? {
+      id,
+      name: "Someone",
+      isVirtual: false,
+    };
   const nameOf = (id: string): string =>
     id === self ? "You" : memberOf(id).name;
   const otherOf = (t: Transfer): string =>
@@ -77,6 +81,12 @@ export function Balances() {
         t.fromId === selected.transfer.fromId &&
         t.toId === selected.transfer.toId,
     );
+  // Closed for good, not hidden: a debt that comes back (someone deletes the
+  // payment again) must not open the sheet by itself.
+  const gone = selected !== null && !live;
+  useLayoutEffect(() => {
+    if (gone) setSelected(null);
+  }, [gone]);
   // Their details page only while they're still someone added by hand: not
   // once they've claimed themselves (then they're not in the roster) or
   // joined, when the details are theirs to edit.

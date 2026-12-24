@@ -7,6 +7,7 @@ import {
   addExpense,
   deleteExpense,
   expenseChanges,
+  getMember,
   getSettings,
   listMembers,
   now,
@@ -15,6 +16,7 @@ import {
 import { splitShares, validateSplit } from "../state/balances";
 import {
   formatMoney,
+  todayISO,
   newId,
   type Expense,
   type MemberId,
@@ -35,15 +37,6 @@ export interface ExpenseFormProps {
   onClose: () => void;
   /** undefined = creating a new expense. */
   expense?: Expense;
-}
-
-/** Local date (not UTC) as "YYYY-MM-DD", from a ms timestamp passed in. */
-function todayISO(ms: number): string {
-  const d = new Date(ms);
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${y}-${m}-${day}`;
 }
 
 /** A toggle chip implementing the WebView tap rule (blur-before-click). */
@@ -156,7 +149,7 @@ export function ExpenseForm({ open, onClose, expense }: ExpenseFormProps) {
   const [title, setTitle] = useState("");
   const [payerId, setPayerId] = useState<MemberId>("");
   const [date, setDate] = useState("");
-  const [participants, setParticipants] = useState<MemberId[]>([]);
+  const [chosen, setChosen] = useState<MemberId[]>([]);
   const [mode, setMode] = useState<SplitMode>("even");
   const [weights, setWeights] = useState<Record<MemberId, number>>({});
   const [exact, setExact] = useState<Record<MemberId, number>>({});
@@ -178,7 +171,7 @@ export function ExpenseForm({ open, onClose, expense }: ExpenseFormProps) {
     setTitle(expense?.title ?? "");
     setPayerId(expense?.payerId ?? selfId ?? allIds[0] ?? "");
     setDate(expense?.date ?? todayISO(now()));
-    setParticipants(expense ? Object.keys(expense.split.entries) : allIds);
+    setChosen(expense ? Object.keys(expense.split.entries) : allIds);
     setMode(expense?.split.mode ?? "even");
     setWeights(expense?.split.mode === "weights" ? expense.split.entries : {});
     setExact(expense?.split.mode === "exact" ? expense.split.entries : {});
@@ -186,6 +179,17 @@ export function ExpenseForm({ open, onClose, expense }: ExpenseFormProps) {
     setTried(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, expense?.id, selfId]);
+
+  // Someone added by hand can be removed by anyone while this form is open:
+  // no expense names them yet, so nothing stops it. They must not end up in
+  // this one, where they'd owe (or be owed) money nobody can see. Whoever the
+  // expense already named stays, and so does someone merged into another
+  // member meanwhile: their entry remains, and their share goes to that one.
+  const removed = (id: MemberId): boolean =>
+    getMember(id) === undefined &&
+    id !== loaded.current?.payerId &&
+    !Object.keys(loaded.current?.split.entries ?? {}).includes(id);
+  const participants = chosen.filter((id) => !removed(id));
 
   function buildSplit(): Split {
     const entries: Record<MemberId, number> = {};
@@ -211,7 +215,8 @@ export function ExpenseForm({ open, onClose, expense }: ExpenseFormProps) {
     createdBy: expense?.createdBy ?? selfId ?? payerId,
     editedAt: expense?.editedAt ?? 0,
   };
-  const error = validateSplit(draft);
+  const error =
+    validateSplit(draft) ?? (removed(payerId) ? "Pick who paid" : null);
   // What the status line says. A fresh form has no amount yet, and greeting
   // it (and a screen reader) with "Amount must be more than zero" before
   // anything was typed is noise — Save is simply not ready.
@@ -226,7 +231,7 @@ export function ExpenseForm({ open, onClose, expense }: ExpenseFormProps) {
   const totalShares = participants.reduce((s, id) => s + (weights[id] ?? 1), 0);
 
   function toggleParticipant(id: MemberId): void {
-    setParticipants((prev) =>
+    setChosen((prev) =>
       prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
     );
   }

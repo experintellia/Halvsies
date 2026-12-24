@@ -25,6 +25,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   both keep their change. If one changes the total while the other switches to
   exact amounts, the amounts are scaled to the new total.
 - The same payment recorded by both sides while one is offline counts once.
+- People who claim each other as "That's me" at the same moment after an import
+  no longer vanish from the group, and nobody's balance moves.
+- Restoring a backup keeps the restored amounts when someone edits another
+  field of the same expense at the same time.
+- A sheet or form that closed because someone else paid or deleted something no
+  longer reopens by itself.
+- Someone removed from the group while an expense form is open is no longer
+  charged by it.
+- A payment gets the date where you are, not the UTC date.
+- Importing payment details no longer loses the note to payers.
+- "12,000" and "12.000" are read as twelve thousand, not 12.00.
+- Amounts pasted with a currency abbreviation ("Rs.500", "12.50 kr.") are read
+  correctly.
+- Splitting a few cents by very different shares never gives someone a negative
+  share, and extreme shares in an imported file no longer freeze the app.
+- QR Platba codes refuse an invalid BIC and amounts above the standard's limit.
+- A crypto address pasted as a full payment link works.
+- Bulgaria is suggested the euro, and language settings that carry extra
+  options no longer suggest an unrelated currency.
 
 ## [0.3.0] — 2026-10-14
 

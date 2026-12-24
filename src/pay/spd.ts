@@ -16,7 +16,7 @@
 // Swiss QR-bill is designed as a payment slip rather than a standalone code.
 // Bezahlcode (DE) is superseded by EPC.
 
-import { isValidIban, normalizeIban } from "./iban";
+import { isValidBic, isValidIban, normalizeIban } from "./iban";
 
 export interface SpdParams {
   iban: string;
@@ -34,10 +34,10 @@ export const SPD_CURRENCY = "CZK";
 const MAX_MESSAGE = 60;
 
 /**
- * Largest amount SPD can carry: `AM` is at most 10 digits including the two
- * decimals, i.e. 99,999,999.99.
+ * Largest amount SPD can carry: `AM` is at most 10 characters including the dot
+ * and the two decimals, i.e. 9999999.99.
  */
-const MAX_AMOUNT_CENTS = 9999999999;
+const MAX_AMOUNT_CENTS = 999999999;
 
 /**
  * The QR alphanumeric mode covers 0-9, A-Z, space and `$%*+-./:` — staying
@@ -73,6 +73,7 @@ export function validateSpdParams(p: SpdParams): string | null {
     return `QR Platba only supports ${SPD_CURRENCY}`;
   }
   if (!isValidIban(p.iban)) return "A valid IBAN is required";
+  if (p.bic && !isValidBic(p.bic)) return "invalid BIC";
   if (!Number.isInteger(p.amountCents) || p.amountCents <= 0) {
     return "Amount must be more than zero";
   }

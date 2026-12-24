@@ -350,10 +350,15 @@ export function cryptoLink(
   reference: string,
   payeeName: string,
 ): PayMethod | null {
-  const address = method.address.trim();
-  if (!address) return null; // non-empty is the only address check: no checksum validation
   const scheme = CRYPTO_SCHEMES[method.network ?? ""];
   if (!scheme) return null;
+  let address = method.address.trim();
+  // Wallets often copy the whole URI: keep its address, not the scheme (added
+  // back below) or its parameters (an amount from some other payment).
+  if (address.toLowerCase().startsWith(`${scheme}:`)) {
+    address = address.slice(scheme.length + 1).split("?")[0];
+  }
+  if (!address) return null; // non-empty is the only address check: no checksum validation
   let url = `${scheme}:${encodeRfc3986(address)}`;
   if (scheme === "monero") {
     const params: string[] = [];

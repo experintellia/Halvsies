@@ -49,6 +49,39 @@ describe("validateSpdParams", () => {
   });
 });
 
+describe("validateSpdParams: what the standard allows", () => {
+  // AM is "max. 10 characters", dot and decimals included (Standard QR v1.2,
+  // table 2), so 9999999.99 is the largest amount a code can carry.
+  it("caps the amount at ten characters", () => {
+    const max = spd({ amountCents: 999_999_999 });
+    expect(validateSpdParams(max)).toBeNull();
+    expect(buildSpdPayload(max)).toContain("*AM:9999999.99*");
+    expect(validateSpdParams(spd({ amountCents: 1_000_000_000 }))).toMatch(
+      /too large/,
+    );
+  });
+
+  // The profile form checks the BIC, but a profile can also arrive in a file.
+  // `*` ends a field, so this one would put a second amount into the code.
+  it("refuses a BIC that isn't one", () => {
+    const bic = "GIBACZPX*AM:9999.00";
+    expect(validateSpdParams(spd({ bic }))).toMatch(/BIC/);
+    expect(validateSpdParams(spd({ bic: "nope" }))).toMatch(/BIC/);
+    expect(validateSpdParams(spd({ bic: "" }))).toBeNull();
+    expect(validateSpdParams(spd({ bic: "giba czpx" }))).toBeNull();
+
+    const qr = bankQr({
+      name: "Anna",
+      iban: CZ_IBAN,
+      amountCents: 2350,
+      currency: "CZK",
+      bic,
+    });
+    // And the payer is told the real reason, not that codes are EUR-only.
+    expect(qr).toEqual({ ok: false, reason: "invalid BIC" });
+  });
+});
+
 describe("buildSpdPayload", () => {
   it("builds the documented shape", () => {
     expect(buildSpdPayload(spd())).toBe(

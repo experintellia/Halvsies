@@ -17,6 +17,7 @@ const REGION_CURRENCY: Record<string, string> = {
   // Eurozone
   AT: "EUR",
   BE: "EUR",
+  BG: "EUR",
   CY: "EUR",
   DE: "EUR",
   EE: "EUR",
@@ -38,7 +39,6 @@ const REGION_CURRENCY: Record<string, string> = {
   // Rest of Europe
   AL: "ALL",
   BA: "BAM",
-  BG: "BGN",
   CH: "CHF",
   CZ: "CZK",
   DK: "DKK",
@@ -115,7 +115,7 @@ const REGION_CURRENCY: Record<string, string> = {
  * "fr", "pt" and "ar" span continents, so none of them are here.
  */
 const LANGUAGE_CURRENCY: Record<string, string> = {
-  bg: "BGN",
+  bg: "EUR",
   cs: "CZK",
   da: "DKK",
   el: "EUR",
@@ -150,6 +150,9 @@ const LANGUAGE_CURRENCY: Record<string, string> = {
 /** The region subtag of a BCP-47 tag ("de-DE" → "DE", "zh-Hant-TW" → "TW"). */
 export function regionOf(tag: string): string | undefined {
   for (const part of tag.split("-").slice(1)) {
+    // A single letter starts an extension ("de-u-co-phonebk"): settings, whose
+    // two-letter keys are not regions.
+    if (part.length === 1) return undefined;
     // A region subtag is two letters (or three digits, which we don't map).
     if (/^[A-Za-z]{2}$/.test(part)) return part.toUpperCase();
   }

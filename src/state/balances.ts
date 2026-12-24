@@ -61,14 +61,27 @@ export function splitShares(
 
   // "weights": proportional, then the rounding drift is handed out ±1 cent at
   // a time in ascending id order until the sum matches exactly.
+  let weights = entries;
   let total = 0;
-  for (const id of ids) total += entries[id];
+  for (const id of ids) total += weights[id];
   if (!(total > 0)) return evenShares(expense.amountCents, ids);
+  // Weights near the float limit overflow below, and the drift loop would then
+  // never end. Only those are scaled: scaling can shift a rounding cent, and
+  // every peer has to agree on where the cents go.
+  if (!Number.isFinite(total * expense.amountCents)) {
+    const largest = Math.max(...ids.map((id) => entries[id]));
+    weights = {};
+    total = 0;
+    for (const id of ids) {
+      weights[id] = entries[id] / largest;
+      total += weights[id];
+    }
+  }
 
   const out: Record<MemberId, number> = {};
   let sum = 0;
   for (const id of ids) {
-    const share = Math.round((expense.amountCents * entries[id]) / total);
+    const share = Math.round((expense.amountCents * weights[id]) / total);
     out[id] = share;
     sum += share;
   }
@@ -81,7 +94,11 @@ export function splitShares(
   const drift = ids.filter((id) => entries[id] > 0);
   const step = residual > 0 ? 1 : -1;
   for (let i = 0; residual !== 0; i++) {
-    out[drift[i % drift.length]] += step;
+    const id = drift[i % drift.length];
+    // Nor may it push a share of 0 past zero: that is a credit nobody gave.
+    // Someone else always has a cent to give, or there'd be no drift to undo.
+    if (out[id] === 0 && step * expense.amountCents < 0) continue;
+    out[id] += step;
     residual -= step;
   }
   return out;
