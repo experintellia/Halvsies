@@ -704,6 +704,33 @@ export function createDoc() {
       .sort(byId);
   }
 
+  /**
+   * Does somebody who was settled owe (or get) money only because amounts are
+   * now read in whole units? Happens to a ledger with cents in a currency
+   * without them: a backup from an older version, or a group that changed currency.
+   */
+  function hasRoundingLeftovers(): boolean {
+    const u = unit();
+    if (u === 1) return false;
+    const expenses = storedExpenses();
+    const settlements = storedSettlements();
+    const cents = (n: number): boolean => n % u !== 0;
+    if (
+      !settlements.some((s) => cents(s.amountCents)) &&
+      !expenses.some(
+        (e) =>
+          cents(e.amountCents) ||
+          (e.split.mode === "exact" &&
+            Object.values(e.split.entries).some(cents)),
+      )
+    ) {
+      return false;
+    }
+    const before = netBalances(expenses, settlements, []);
+    const now = netBalances(listExpenses(), listSettlements(), [], u);
+    return Object.keys(now).some((id) => now[id] !== 0 && before[id] === 0);
+  }
+
   /** Your own member entry, as registerSelf writes it. */
   const selfEntry = (id: MemberId): Member => ({
     id,
@@ -1172,6 +1199,7 @@ export function createDoc() {
     getProfile,
     listExpenses,
     listSettlements,
+    hasRoundingLeftovers,
     editInfo,
     addExpense,
     updateExpense,
@@ -1297,6 +1325,7 @@ export const {
   getProfile,
   listExpenses,
   listSettlements,
+  hasRoundingLeftovers,
   addExpense,
   updateExpense,
   deleteExpense,

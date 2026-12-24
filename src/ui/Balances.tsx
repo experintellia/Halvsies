@@ -7,6 +7,7 @@
 import { useLayoutEffect, useState } from "preact/hooks";
 import {
   getSettings,
+  hasRoundingLeftovers,
   listExpenses,
   listMembers,
   listSettlements,
@@ -44,6 +45,7 @@ export function Balances() {
   const members = useDocValue(listMembers);
   const expenses = useDocValue(listExpenses);
   const settlements = useDocValue(listSettlements);
+  const leftovers = useDocValue(hasRoundingLeftovers);
   const [selected, setSelected] = useState<Selection | null>(null);
   // Editing the payment details of a creditor who doesn't use the app, from
   // their pay sheet; Back returns to that same sheet, details now filled in.
@@ -239,6 +241,13 @@ export function Balances() {
           </div>
         )}
       </section>
+      {leftovers && (
+        <p className="fine">
+          Small debts can be rounding leftovers: this group has {currency}{" "}
+          amounts with decimals, from an older backup or another currency. Mark
+          them as paid to clear them.
+        </p>
+      )}
 
       <h2 className="section-label">Everyone</h2>
       <div className="list" role="list">

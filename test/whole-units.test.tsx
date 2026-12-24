@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { render } from "preact";
 import { amountForUrl, customLink, paypalLink } from "../src/pay/links";
 import { netBalances, splitShares, toWholeUnits } from "../src/state/balances";
-import { createDoc } from "../src/state/doc";
+import { createDoc, importSnapshot } from "../src/state/doc";
 import {
   formatMoney,
   moneyUnit,
@@ -12,6 +12,7 @@ import {
   type Split,
 } from "../src/state/model";
 import { simplifyDebts } from "../src/state/simplify";
+import { Balances } from "../src/ui/Balances";
 import { Amount, parseAmountInput } from "../src/ui/components/Amount";
 
 const expense = (amountCents: number, split: Split, id = "e1"): Expense => ({
@@ -104,6 +105,36 @@ describe("whole-unit currencies", () => {
     }
   });
 
+  it("notices a settled ledger from before that now owes a few yen", () => {
+    // As the older version left it: ¥1,000 between three, paid to the cent.
+    const file = createDoc();
+    file.setSettings({ groupCurrency: "EUR" });
+    for (const id of ["a", "b", "c"]) file.registerSelf(id, id);
+    file.addExpense({ ...expense(100000, even), payerId: "c" });
+    const pay = (s: typeof file, fromId: string, amountCents: number) =>
+      s.recordPayment({
+        fromId,
+        toId: "c",
+        amountCents,
+        date: "2026-08-03",
+        createdBy: fromId,
+      });
+    pay(file, "a", 33334);
+    pay(file, "b", 33333);
+    expect(file.hasRoundingLeftovers()).toBe(false); // euros: nothing rounded
+    const backup = file.exportSnapshot().replace('"EUR"', '"JPY"');
+
+    const s = createDoc();
+    s.importSnapshot(backup);
+    expect(s.hasRoundingLeftovers()).toBe(true);
+    // a's share is ¥334 now, and ¥333 were paid.
+    pay(s, "a", 100);
+    expect(s.hasRoundingLeftovers()).toBe(false);
+    const again = createDoc();
+    again.importSnapshot(s.exportSnapshot());
+    expect(again.hasRoundingLeftovers()).toBe(false);
+  });
+
   it("a settled group stays settled after a restore where everyone claims themselves", () => {
     const old = createDoc();
     old.setSettings({ groupCurrency: "JPY" });
@@ -165,6 +196,58 @@ describe("whole-unit currencies", () => {
     expect(formatMoney(150000, "HUF", "en")).toMatch(/1,500$/);
     expect(formatMoney(150000, "TWD", "en")).toMatch(/1,500$/);
     expect(formatMoney(150000, "USD", "en")).toBe("$1,500.00");
+  });
+});
+
+describe("Balances", () => {
+  const host = document.createElement("div");
+  afterEach(() => {
+    render(null, host);
+    importSnapshot("{}"); // shared singleton doc
+  });
+
+  it("says where a few leftover yen come from, and only then", () => {
+    const backup = (paid: number) =>
+      JSON.stringify({
+        settings: { groupCurrency: "JPY", title: "Kyoto" },
+        members: Object.fromEntries(
+          ["a", "b", "c"].map((id) => [id, { id, name: id }]),
+        ),
+        expenses: { e1: expense(100000, even) },
+        settlements: Object.fromEntries(
+          ["b", "c"].map((id) => [
+            id,
+            {
+              id,
+              fromId: id,
+              toId: "a",
+              amountCents: paid,
+              date: "2026-08-03",
+              createdBy: id,
+            },
+          ]),
+        ),
+      });
+    // Settled to the cent, but only by rounding down: still square in yen.
+    importSnapshot(backup(33333));
+    render(<Balances />, host);
+    expect(host.textContent).toContain("All square");
+    render(null, host);
+
+    // A payment short by whole yen is a debt like any other.
+    importSnapshot(backup(33000));
+    render(<Balances />, host);
+    expect(host.textContent).not.toContain("rounding leftovers");
+    render(null, host);
+
+    const old = JSON.parse(backup(33333));
+    old.expenses.e1.payerId = "c";
+    old.settlements.b.toId = old.settlements.c.toId = "c";
+    old.settlements.c.fromId = "a";
+    old.settlements.c.amountCents = 33334;
+    importSnapshot(JSON.stringify(old));
+    render(<Balances />, host);
+    expect(host.textContent).toContain("rounding leftovers");
   });
 });
 

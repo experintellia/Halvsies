@@ -28,7 +28,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Recording and then deleting a payment no longer takes along the same payment
   recorded by someone else at the same moment.
 - Currencies without decimals, such as yen, won and forint, are split, shown
-  and sent to PayPal in whole units.
+  and sent to PayPal in whole units. If that leaves someone who was settled a
+  few yen short, after importing an older backup or changing the currency, the
+  Balances tab says why.
 - Merging your old self into you after a restore no longer moves leftover cents
   between people, which made a settled group owe small amounts again.
 - People who claim each other as "That's me" at the same moment after an import
