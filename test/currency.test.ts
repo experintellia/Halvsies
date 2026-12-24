@@ -1,13 +1,14 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   COMMON_CURRENCIES,
   currencyCodes,
   currencyName,
+  deviceLocales,
   regionOf,
   searchCurrencies,
   suggestCurrency,
 } from "../src/state/currency";
-import { isCurrencyCode } from "../src/state/model";
+import { formatMoney, isCurrencyCode } from "../src/state/model";
 
 describe("regionOf", () => {
   it("finds the region subtag wherever it sits", () => {
@@ -166,5 +167,53 @@ describe("searchCurrencies", () => {
         expect(subset).toContain(hit);
       }
     }
+  });
+});
+
+// Amounts are stored in hundredths in every currency, so a currency without
+// decimals must still show whole units, not a hundred times too much.
+describe("formatMoney", () => {
+  const plain = (cents: number, code: string) =>
+    formatMoney(cents, code, "en-US").replace(/\s/g, " ");
+
+  it("shows no decimals where the currency has none", () => {
+    expect(plain(150000, "JPY")).toBe("¥1,500");
+    expect(plain(150000, "KRW")).toBe("₩1,500");
+  });
+
+  it("shows three where it has three", () => {
+    expect(plain(1250, "KWD")).toBe("KWD 12.500");
+  });
+
+  it("is exact at the largest amount and keeps the sign", () => {
+    expect(plain(99999999999, "USD")).toBe("$999,999,999.99");
+    expect(plain(-5, "USD")).toBe("-$0.05");
+  });
+});
+
+// Older webviews lack both Intl features this leans on.
+describe("on an engine without the newer Intl APIs", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  });
+
+  it("offers the common currencies, and the bare code as the name", async () => {
+    vi.stubGlobal("Intl", { NumberFormat: Intl.NumberFormat });
+    vi.resetModules(); // names are cached per module
+    const old = await import("../src/state/currency");
+    const codes = old.currencyCodes("XTS");
+    expect(codes).toEqual([...COMMON_CURRENCIES, "XTS"].sort());
+    expect(old.currencyName("EUR", ["en"])).toBeUndefined();
+    expect(old.searchCurrencies(codes, "sek", ["en"])).toEqual(["SEK"]);
+  });
+
+  it("reads the device language from whichever property there is", () => {
+    vi.stubGlobal("navigator", { languages: [], language: "sv-SE" });
+    expect(deviceLocales()).toEqual(["sv-SE"]);
+    vi.stubGlobal("navigator", {});
+    expect(deviceLocales()).toEqual([]);
+    vi.stubGlobal("navigator", undefined);
+    expect(deviceLocales()).toEqual([]);
   });
 });

@@ -118,6 +118,60 @@ describe("validateEpcParams", () => {
   });
 });
 
+describe("validateEpcParams: at the limits of the standard", () => {
+  it("takes 0.01 to 999999999.99 euros and nothing outside", () => {
+    const at = (amountCents: number) => ({ ...base, amountCents });
+    expect(validateEpcParams(at(1))).toBeNull();
+    expect(validateEpcParams(at(99999999999))).toBeNull();
+    expect(buildEpcPayload(at(99999999999)).split("\n")[7]).toBe(
+      "EUR999999999.99",
+    );
+    for (const cents of [-1, 1.5, NaN, 100000000000]) {
+      expect(validateEpcParams(at(cents))).toMatch(/amount/i);
+    }
+  });
+
+  it("refuses a missing name, a bad BIC and a long purpose", () => {
+    expect(validateEpcParams({ ...base, name: "" })).toMatch(/name/i);
+    expect(validateEpcParams({ ...base, bic: "COBADE" })).toMatch(/BIC/);
+    expect(validateEpcParams({ ...base, purpose: "GDDSX" })).toMatch(
+      /purpose/i,
+    );
+    expect(validateEpcParams({ ...base, purpose: "GDDS" })).toBeNull();
+    // Version 002 makes the BIC optional.
+    expect(validateEpcParams({ ...base, bic: "" })).toBeNull();
+  });
+
+  // Every line is a field, so a line break in the reference would push text
+  // into the ones after it.
+  it("refuses a line break in the reference", () => {
+    expect(validateEpcParams({ ...base, reference: "Rome\ntrip" })).toMatch(
+      /newline/i,
+    );
+  });
+
+  it("allows exactly 331 bytes, counting bytes rather than letters", () => {
+    // "BCD", "002", "1" and "SCT" are 14 bytes with their separators; then
+    // an empty BIC (1), the name (70 + 1), the IBAN
+    // (22 + 1), "EUR23.50" (8 + 1), purpose and structured reference (1 + 1).
+    // That is 14 + 1 + 71 + 23 + 9 + 2 = 120, leaving 211 for the reference:
+    // 140 letters of which 71 take two bytes.
+    const p = {
+      ...base,
+      bic: undefined,
+      name: "A".repeat(70),
+      reference: "é".repeat(71) + "e".repeat(69),
+    };
+    expect(validateEpcParams(p)).toBeNull();
+    expect(
+      validateEpcParams({
+        ...p,
+        reference: "é".repeat(72) + "e".repeat(68),
+      }),
+    ).toMatch(/331/);
+  });
+});
+
 describe("epcReference", () => {
   it("builds a group-only reference", () => {
     expect(epcReference("Rome trip")).toBe("Halvsies: Rome trip");

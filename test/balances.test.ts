@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 
 import {
   MAX_AMOUNT_CENTS,
+  fitExactSplit,
   netBalances,
   splitShares,
   validateSplit,
@@ -465,5 +466,35 @@ describe("splitShares: weights at the edges", () => {
         expect(Math.abs(shares[id] - ideal)).toBeLessThanOrEqual(1.5);
       }
     }
+  });
+});
+
+describe("fitExactSplit", () => {
+  const exact = (amountCents: number, entries: Record<MemberId, number>) =>
+    expense("e1", amountCents, "a", { mode: "exact", entries });
+
+  it("returns the same expense when the parts already add up", () => {
+    const e = exact(1000, { a: 400, b: 600 });
+    expect(fitExactSplit(e)).toBe(e);
+  });
+
+  it("scales the parts to a new total, keeping their proportion", () => {
+    expect(
+      fitExactSplit(exact(2000, { a: 250, b: 750 })).split.entries,
+    ).toEqual({ a: 500, b: 1500 });
+  });
+
+  it("splits evenly when every part is zero", () => {
+    expect(fitExactSplit(exact(1001, { a: 0, b: 0 })).split).toEqual({
+      mode: "exact",
+      entries: { a: 501, b: 500 },
+    });
+  });
+
+  it("leaves other modes and an empty split alone", () => {
+    const even = expense("e1", 10, "a", { mode: "even", entries: { a: 7 } });
+    expect(fitExactSplit(even)).toBe(even);
+    const nobody = exact(10, {});
+    expect(fitExactSplit(nobody)).toBe(nobody);
   });
 });
