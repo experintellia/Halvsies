@@ -152,6 +152,7 @@ export function isCurrencyCode(v: unknown): v is string {
  * Currencies nobody pays fractions of. A fixed list rather than what Intl
  * says: that depends on the engine's version, and every peer has to split to
  * the same unit. It is ICU 78's list, plus TWD, whose decimals PayPal refuses.
+ * Changing it changes how existing groups split.
  */
 const WHOLE_CURRENCIES = new Set(
   (
@@ -168,6 +169,12 @@ const WHOLE_CURRENCIES = new Set(
 export function moneyUnit(currency: string): number {
   return WHOLE_CURRENCIES.has(currency.toUpperCase()) ? 100 : 1;
 }
+
+/** Currencies written with three decimals: "12.500" is twelve and a half. */
+const THREE_DECIMALS = new Set(["BHD", "JOD", "KWD", "LYD", "OMR", "TND"]);
+
+export const hasThreeDecimals = (currency: string): boolean =>
+  THREE_DECIMALS.has(currency.toUpperCase());
 
 /** Formats integer cents as a localized currency string. Divides by 100 only here. */
 export function formatMoney(

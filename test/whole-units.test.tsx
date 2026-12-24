@@ -256,9 +256,9 @@ describe("typing a yen amount", () => {
   afterEach(() => render(null, host));
 
   it("cuts decimals off", () => {
-    expect(parseAmountInput("1500", 100)).toBe(150000);
-    expect(parseAmountInput("1,500", 100)).toBe(150000);
-    expect(parseAmountInput("12.99", 100)).toBe(1200);
+    expect(parseAmountInput("1500", "JPY")).toBe(150000);
+    expect(parseAmountInput("1,500", "JPY")).toBe(150000);
+    expect(parseAmountInput("12.99", "JPY")).toBe(1200);
   });
 
   it("shows the amount without them", () => {

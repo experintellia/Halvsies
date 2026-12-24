@@ -206,8 +206,11 @@ export function mergeMemberInExpense(
       if (id !== from) next[id] = mode === "even" ? 1 : n;
     }
     const add = mode === "even" ? 1 : entries[from];
-    next[to] = both ? next[to] + add : add;
-    const { [from]: place = from, ...placeOf } = e.split.placeOf ?? {};
+    // Capped: two huge weights from a crafted file would add up to Infinity.
+    next[to] = both ? Math.min(Number.MAX_VALUE, next[to] + add) : add;
+    const placeOf = { ...e.split.placeOf };
+    const place = has(placeOf, from) ? placeOf[from] : from;
+    delete placeOf[from];
     if (!both) placeOf[to] = place;
     split = {
       mode: both && mode === "even" ? "weights" : mode,
@@ -866,17 +869,22 @@ export function createDoc() {
   function recordPayment(p: Omit<Settlement, "id">): void {
     const taken = new Set([...ySettlements.values()].map((s) => s.id));
     const id = paymentId((x) => taken.has(x), p);
-    addSettlement({ ...p, id }, `${id}|${doc.clientID}`);
+    addSettlement({ ...p, id }, paymentKey(id));
+  }
+
+  const paymentKey = (id: SettlementId): string => `${id}|${doc.clientID}`;
+
+  /** Every entry of a payment, whoever recorded it. */
+  function deletePayment(id: SettlementId): void {
+    for (const [key, s] of [...ySettlements.entries()]) {
+      if (s.id === id) ySettlements.delete(key);
+    }
   }
 
   function deleteSettlement(id: SettlementId): void {
     const prev = listSettlements().find((s) => s.id === id);
     if (!prev) return;
-    doc.transact(() => {
-      for (const [key, s] of [...ySettlements.entries()]) {
-        if (s.id === id) ySettlements.delete(key);
-      }
-    });
+    doc.transact(() => deletePayment(id));
     last = {
       kind: "unsettle",
       fromId: prev.fromId,
@@ -1164,7 +1172,8 @@ export function createDoc() {
         putExpense(e, before.get(e.id));
       }
       for (const s of Object.values(snap.settlements)) {
-        ySettlements.set(s.id, s);
+        deletePayment(s.id);
+        ySettlements.set(paymentKey(s.id), s);
       }
     });
     last = { kind: "import" };

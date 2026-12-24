@@ -3,7 +3,7 @@
 // and it always returns an integer or null (never NaN).
 import { useEffect, useRef, useState } from "preact/hooks";
 import { MAX_AMOUNT_CENTS } from "../../state/balances";
-import { moneyUnit } from "../../state/model";
+import { hasThreeDecimals, moneyUnit } from "../../state/model";
 
 export interface AmountProps {
   valueCents: number;
@@ -23,20 +23,26 @@ export interface AmountProps {
  * decimal separator (or as thousands, before groups of exactly three digits),
  * strips currency symbols/spaces, truncates (never rounds
  * up) beyond 2 decimals, rejects negative amounts, and never returns NaN.
- * With a `unit` of 100 (yen, see moneyUnit) decimals are cut off altogether.
+ * In a currency without decimals (see moneyUnit) they are cut off altogether.
  * Returns `null` for input that isn't a parseable amount (caller should keep
  * the previously committed value); returns 0 for an empty string.
  */
-export function parseAmountInput(raw: string, unit = 1): number | null {
+export function parseAmountInput(raw: string, currency = ""): number | null {
   const trimmed = raw.trim();
   if (trimmed === "") return 0;
 
   // Abbreviations go with their dot ("Rs.500", "12.50 kr."), or it would be
   // read as the decimal separator.
-  let s = trimmed.replace(/\p{L}+\.?/gu, "").replace(/[^0-9.,-]/g, "");
+  let s = trimmed.replace(/[\p{L}\p{M}]+\.?/gu, "").replace(/[^0-9.,-]/g, "");
   // "12,000" and "1.234.567" are thousands, not decimals: nobody types three
-  // decimals of money. Not after a leading 0 or four digits ("0.125").
-  if (/^[1-9]\d{0,2}([.,])\d{3}(\1\d{3})*$/.test(s)) {
+  // decimals of money, except where money has three ("12.500" dinars). Not
+  // after a leading 0 or four digits ("0.125"). "1,20,000" is Indian grouping.
+  const grouped = /^[1-9]\d{0,2}([.,])\d{3}(\1\d{3})*$/.test(s);
+  const oneGroup = s.length - s.replace(/[.,]/g, "").length === 1;
+  if (
+    (grouped && !(oneGroup && hasThreeDecimals(currency))) ||
+    /^[1-9]\d?(,\d{2})+,\d{3}$/.test(s)
+  ) {
     s = s.replace(/[.,]/g, "");
   }
   if (s === "" || s.indexOf("-") !== -1) return null; // no negative amounts
@@ -61,7 +67,7 @@ export function parseAmountInput(raw: string, unit = 1): number | null {
     parseInt(intPart, 10) * 100 +
     (fracPart ? parseInt(fracPart.padEnd(2, "0"), 10) : 0);
   if (!Number.isFinite(cents)) return null;
-  cents -= cents % unit;
+  cents -= cents % moneyUnit(currency);
   // Reject rather than clamp: past MAX_AMOUNT_CENTS the split math would leave
   // exact-integer land, and silently rewriting someone's amount is worse than
   // refusing the keystroke (the caller keeps the last committed value).
@@ -120,7 +126,7 @@ export function Amount({
             const raw = (e.currentTarget as HTMLInputElement).value;
             typed.current = true;
             setText(raw);
-            const cents = parseAmountInput(raw, unit);
+            const cents = parseAmountInput(raw, currency);
             if (cents !== null) onChange(cents);
           }}
         />

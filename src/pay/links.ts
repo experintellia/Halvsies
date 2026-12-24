@@ -361,11 +361,24 @@ export function cryptoLink(
   let address = method.address.trim();
   // Wallets often copy the whole URI: keep its address, not the scheme (added
   // back below) or its parameters (an amount from some other payment).
+  let chain = "";
   if (address.toLowerCase().startsWith(`${scheme}:`)) {
-    address = address.slice(scheme.length + 1).split("?")[0];
+    address = address
+      .slice(scheme.length + 1)
+      .split("?")[0]
+      .replace(/^\/\//, "")
+      .trim();
+    if (scheme === "ethereum") {
+      // ERC-681. With a function ("/transfer") the address is a token's
+      // contract, not the payee: money sent there is gone, so refuse it.
+      if (address.includes("/")) return null;
+      address = address.replace(/^pay-/i, "");
+      chain = /@\d+$/.exec(address)?.[0] ?? "";
+      address = address.slice(0, address.length - chain.length);
+    }
   }
   if (!address) return null; // non-empty is the only address check: no checksum validation
-  let url = `${scheme}:${encodeRfc3986(address)}`;
+  let url = `${scheme}:${encodeRfc3986(address)}${chain}`;
   if (scheme === "monero") {
     const params: string[] = [];
     if (reference.trim())

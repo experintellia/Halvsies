@@ -28,6 +28,15 @@ describe("parseAmountInput", () => {
     expect(parseAmountInput("1.234.567")).toBe(123456700);
     expect(parseAmountInput("1.234,56")).toBe(123456);
     expect(parseAmountInput("1,234,567.89")).toBe(123456789);
+    expect(parseAmountInput("1,20,000")).toBe(12000000);
+  });
+
+  it("reads three decimals where money has three", () => {
+    for (const c of ["BHD", "JOD", "KWD", "LYD", "OMR", "TND"]) {
+      expect(parseAmountInput("12.500", c)).toBe(1250);
+      expect(parseAmountInput("1,234.500", c)).toBe(123450);
+      expect(parseAmountInput("1,234,567", c)).toBe(123456700);
+    }
   });
 
   // Thousands separators next to a decimal part, as pasted from a bank or a
@@ -63,6 +72,10 @@ describe("parseAmountInput", () => {
     expect(parseAmountInput("Rs.500")).toBe(50000);
     expect(parseAmountInput("12.50 kr.")).toBe(1250);
     expect(parseAmountInput("Fr. 12,50")).toBe(1250);
+    // Combining marks belong to the letters: Hindi, Tamil, a decomposed "č".
+    expect(parseAmountInput("रु.500")).toBe(50000);
+    expect(parseAmountInput("ரூ.500")).toBe(50000);
+    expect(parseAmountInput("12.50 Kc\u030c.")).toBe(1250);
   });
 
   it("treats an empty string as zero", () => {

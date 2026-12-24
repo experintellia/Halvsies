@@ -13,7 +13,7 @@ import {
   now,
   updateExpense,
 } from "../state/doc";
-import { splitShares, validateSplit } from "../state/balances";
+import { splitShares, toWholeUnits, validateSplit } from "../state/balances";
 import {
   formatMoney,
   moneyUnit,
@@ -148,7 +148,7 @@ export function ExpenseForm({ open, onClose, expense }: ExpenseFormProps) {
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [tried, setTried] = useState(false);
   const [title, setTitle] = useState("");
-  const [payerId, setPayerId] = useState<MemberId>("");
+  const [pickedPayer, setPayerId] = useState<MemberId>("");
   const [date, setDate] = useState("");
   const [chosen, setChosen] = useState<MemberId[]>([]);
   const [mode, setMode] = useState<SplitMode>("even");
@@ -183,14 +183,63 @@ export function ExpenseForm({ open, onClose, expense }: ExpenseFormProps) {
 
   // Someone added by hand can be removed by anyone while this form is open:
   // no expense names them yet, so nothing stops it. They must not end up in
-  // this one, where they'd owe (or be owed) money nobody can see. Whoever the
-  // expense already named stays, and so does someone merged into another
-  // member meanwhile: their entry remains, and their share goes to that one.
+  // this one, where they'd owe (or be owed) money nobody can see. Someone who
+  // claimed one of them meanwhile stands in for them, once. Whoever the expense
+  // already named stays: it was shared with both.
+  const named = (id: MemberId): boolean =>
+    id === loaded.current?.payerId ||
+    Object.keys(loaded.current?.split.entries ?? {}).includes(id);
   const removed = (id: MemberId): boolean =>
-    getMember(id) === undefined &&
-    id !== loaded.current?.payerId &&
-    !Object.keys(loaded.current?.split.entries ?? {}).includes(id);
-  const participants = chosen.filter((id) => !removed(id));
+    getMember(id) === undefined && !named(id);
+  const current = (id: MemberId): MemberId => {
+    while (!named(id) && !members.some((m) => m.id === id)) {
+      const claimer = getMember(id)?.mergedInto;
+      if (!claimer) break;
+      id = claimer;
+    }
+    return id;
+  };
+  const stillHere = (ids: MemberId[]): MemberId[] => [
+    ...new Set(ids.map(current).filter((id) => !removed(id))),
+  ];
+  const participants = stillHere(chosen);
+  const payerId = current(pickedPayer);
+
+  // The group's currency changed under the form, to one without decimals: what
+  // it shows as whole has to be whole, or "7 + 6" is not 13. The loaded expense
+  // too, so that rounding alone doesn't count as an edit.
+  const unit = moneyUnit(currency);
+  const lastUnit = useRef(unit);
+  useLayoutEffect(() => {
+    if (lastUnit.current === unit) return;
+    lastUnit.current = unit;
+    if (!open || unit === 1) return;
+    if (loaded.current) loaded.current = toWholeUnits(loaded.current, unit);
+    const round = (n: number): number => Math.round(n / unit) * unit;
+    if (mode === "exact" && validateSplit(draft) === null) {
+      const whole = toWholeUnits(draft, unit);
+      setAmountCents(whole.amountCents);
+      setExact({ ...exact, ...whole.split.entries });
+    } else {
+      setAmountCents(round(amountCents));
+      setExact(
+        Object.fromEntries(
+          Object.entries(exact).map(([k, n]) => [k, round(n)]),
+        ),
+      );
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [unit]);
+
+  /** `split`, leftover cents going to the same people as before the edit. */
+  function keepPlaces(split: Split): Split {
+    const placeOf = Object.fromEntries(
+      Object.entries(loaded.current?.split.placeOf ?? {}).filter(([id]) =>
+        participants.includes(id),
+      ),
+    );
+    return Object.keys(placeOf).length > 0 ? { ...split, placeOf } : split;
+  }
 
   function buildSplit(): Split {
     const entries: Record<MemberId, number> = {};
@@ -202,7 +251,7 @@ export function ExpenseForm({ open, onClose, expense }: ExpenseFormProps) {
             ? (exact[id] ?? 0)
             : 0;
     }
-    return { mode, entries };
+    return keepPlaces({ mode, entries });
   }
 
   const draft: Expense = {
@@ -224,7 +273,7 @@ export function ExpenseForm({ open, onClose, expense }: ExpenseFormProps) {
   // Until Save is pressed, that is: then it says what's missing.
   const shownError = amountCents > 0 || tried ? error : null;
   const memberIds = members.map((m) => m.id);
-  const shares = splitShares(draft, memberIds, moneyUnit(currency));
+  const shares = splitShares(draft, memberIds, unit);
   const exactAssigned = participants.reduce((s, id) => s + (exact[id] ?? 0), 0);
   const exactDiff = amountCents - exactAssigned;
   // The denominator behind every percentage below — same `?? 1` default that
@@ -232,9 +281,10 @@ export function ExpenseForm({ open, onClose, expense }: ExpenseFormProps) {
   const totalShares = participants.reduce((s, id) => s + (weights[id] ?? 1), 0);
 
   function toggleParticipant(id: MemberId): void {
-    setChosen((prev) =>
-      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
-    );
+    setChosen((prev) => {
+      const now = stillHere(prev);
+      return now.includes(id) ? now.filter((x) => x !== id) : [...now, id];
+    });
   }
 
   function switchMode(next: SplitMode): void {
@@ -245,12 +295,12 @@ export function ExpenseForm({ open, onClose, expense }: ExpenseFormProps) {
     ) {
       const evenDraft: Expense = {
         ...draft,
-        split: {
+        split: keepPlaces({
           mode: "even",
           entries: Object.fromEntries(participants.map((id) => [id, 0])),
-        },
+        }),
       };
-      setExact(splitShares(evenDraft, participants, moneyUnit(currency)));
+      setExact(splitShares(evenDraft, participants, unit));
     }
     if (
       next === "weights" &&

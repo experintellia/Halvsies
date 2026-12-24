@@ -8,7 +8,12 @@ import { WebxdcProvider, type WebxdcTransport } from "y-webxdc";
 import { createDoc, expenseChanges, type Store } from "../src/state/doc";
 import { netBalances, validateSplit } from "../src/state/balances";
 import { simplifyDebts } from "../src/state/simplify";
-import type { Expense, MemberId, Split } from "../src/state/model";
+import {
+  moneyUnit,
+  type Expense,
+  type MemberId,
+  type Split,
+} from "../src/state/model";
 import { installWebxdc, uninstallWebxdc } from "./webxdc-mock";
 
 const ANNA = "a@x.de";
@@ -41,6 +46,7 @@ const balancesOf = (s: Store): Record<MemberId, number> =>
     s.listExpenses(),
     s.listSettlements(),
     s.listMembers().map((m) => m.id),
+    moneyUnit(s.getSettings().groupCurrency),
   );
 
 /** Everything a screen can show, for comparing two peers. */
@@ -225,7 +231,7 @@ function fuzz(seed: number, steps: number): Store[] {
         else {
           s.setSettings({
             title: `G${now}`,
-            groupCurrency: pick(["EUR", "GBP", "CHF"]),
+            groupCurrency: pick(["EUR", "JPY", "CHF"]),
           });
         }
         break;
@@ -655,15 +661,33 @@ bothOrders("payments and settings at the same moment (%s)", (_, ca, cb) => {
 
   it("a payment both recorded is one, and deleting it deletes both entries", () => {
     const [a, b] = pair([ca, cb], (s) => s.addExpense(expense("001")));
-    a.recordPayment(payment(BOB, ANNA, 1500));
-    b.recordPayment(payment(BOB, ANNA, 1500));
+    a.recordPayment({ ...payment(BOB, ANNA, 1500), createdBy: ANNA });
+    b.recordPayment({
+      ...payment(BOB, ANNA, 1500),
+      createdBy: BOB,
+      method: "PayPal",
+    });
     syncAll(a, b);
     expect(a.listSettlements()).toHaveLength(1);
-    expectAgreement(a, b);
+    expectAgreement(a, b); // on which of the two entries to show, too
 
     b.deleteSettlement(b.listSettlements()[0].id);
     syncAll(a, b);
     expect(a.listSettlements()).toEqual([]);
+    expectAgreement(a, b);
+  });
+
+  it("deleting a restored payment leaves the one someone else restored", () => {
+    const [a, b] = pair([ca, cb], (s) =>
+      s.recordPayment(payment(BOB, ANNA, 1500)),
+    );
+    const backup = a.exportSnapshot();
+    a.importSnapshot(backup, { merge: true });
+    a.deleteSettlement(a.listSettlements()[0].id);
+    b.importSnapshot(backup, { merge: true });
+    expect(b.listSettlements()).toHaveLength(1);
+    syncAll(a, b);
+    expect(a.listSettlements()).toHaveLength(1);
     expectAgreement(a, b);
   });
 
