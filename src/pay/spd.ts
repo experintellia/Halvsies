@@ -34,10 +34,10 @@ export const SPD_CURRENCY = "CZK";
 const MAX_MESSAGE = 60;
 
 /**
- * Largest amount SPD can carry: `AM` is at most 10 digits including the two
- * decimals, i.e. 99,999,999.99.
+ * Largest amount SPD can carry: `AM` is at most 10 characters including the dot
+ * and the two decimals, i.e. 9999999.99.
  */
-const MAX_AMOUNT_CENTS = 9999999999;
+const MAX_AMOUNT_CENTS = 999999999;
 
 /**
  * The QR alphanumeric mode covers 0-9, A-Z, space and `$%*+-./:` — staying
