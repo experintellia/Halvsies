@@ -1,6 +1,11 @@
 import { describe, it, expect } from "vitest";
 
-import { netBalances, splitShares, validateSplit } from "../src/state/balances";
+import {
+  MAX_AMOUNT_CENTS,
+  netBalances,
+  splitShares,
+  validateSplit,
+} from "../src/state/balances";
 import type { Expense, MemberId, Settlement, Split } from "../src/state/model";
 
 const NOBODY: MemberId[] = [];
@@ -421,6 +426,20 @@ describe("splitShares: weights at the edges", () => {
       b: 1,
       c: 2,
       d: 2,
+    });
+  });
+
+  it("splits by proportion when the weights are too big to multiply", () => {
+    // Both pass validateSplit, so a backup file can carry them. 1e300 * cents
+    // overflows to Infinity; 1e308 + 1e308 already does.
+    expect(byWeight(MAX_AMOUNT_CENTS, { a: 1e300 })).toEqual({
+      a: MAX_AMOUNT_CENTS,
+    });
+    expect(byWeight(1000, { a: 1e308, b: 1e308 })).toEqual({ a: 500, b: 500 });
+    expect(byWeight(1000, { a: 0, b: 1e308, c: 1e308 })).toEqual({
+      a: 0,
+      b: 500,
+      c: 500,
     });
   });
 
