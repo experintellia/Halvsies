@@ -1,12 +1,14 @@
 // What one person does while another has something open, isn't there, or
 // hasn't heard yet. See helpers.ts for how several people share one chat.
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import {
   addExpense,
   confirmPayment,
   deleteExpense,
   expenseRow,
+  flakyConnection,
   joinAs,
+  openAs,
   openEditExpense,
   openNewExpense,
   position,
@@ -188,4 +190,69 @@ test("an expense deleted by someone else while its edit form is open stays delet
   // The next form is a new expense, with nothing left over from that one.
   const next = await openNewExpense(ben);
   await expect(next.getByLabel("Amount").first()).toHaveValue("");
+});
+
+test("a pay sheet closed by someone else's change doesn't open again by itself", async ({
+  page: anna,
+}) => {
+  const [ben] = await startGroup(anna, ["Ben"]);
+  await addExpense(anna, { amount: "50", title: "Dinner" });
+  await tab(ben, "Balances");
+  await ben.getByRole("button", { name: "Pay Anna" }).click();
+  await expect(sheet(ben)).toContainText("€25.00");
+
+  // Anna records it first, so Ben's sheet closes: nothing left to pay.
+  await tab(anna, "Balances");
+  await anna.getByRole("button", { name: "Ask Ben to pay" }).click();
+  await confirmPayment(anna);
+  await expect(ben.getByRole("heading", { name: "All square" })).toBeVisible();
+  await expect(ben.locator(".sheet")).toHaveCount(0);
+
+  // The payment's own sheet, on Ben's screen, when she takes it back…
+  const payment = (page: Page) =>
+    page.getByRole("region", { name: "Recorded payments" }).getByRole("button");
+  await payment(ben).click();
+  await expect(sheet(ben)).toContainText("You paid Anna");
+  await payment(anna).click();
+  await sheet(anna).getByRole("button", { name: "Delete payment" }).click();
+  await sheet(anna).getByRole("button", { name: "Really delete?" }).click();
+  await expect(ben.locator(".hero")).toContainText("You owe Anna");
+  await expect(ben.locator(".sheet")).toHaveCount(0);
+
+  // …and when she records it again.
+  await anna.getByRole("button", { name: "Ask Ben to pay" }).click();
+  await confirmPayment(anna);
+  await expect(payment(ben)).toHaveCount(1);
+  await expect(ben.locator(".sheet")).toHaveCount(0);
+});
+
+test("a deleted expense that comes back doesn't open itself", async ({
+  page: anna,
+  context,
+}) => {
+  const [ben, dora] = await startGroup(anna, ["Ben", "Dora"]);
+  const chloe = await context.newPage();
+  const connection = await flakyConnection(chloe);
+  await openAs(chloe, "Chloe");
+  await addExpense(anna, { amount: "30", title: "Pizza" });
+
+  await expenseRow(ben, "Pizza").click();
+  await expect(sheet(ben)).toBeVisible();
+  await openEditExpense(dora, "Pizza");
+  const chloes = await openEditExpense(chloe, "Pizza");
+  await chloes.getByLabel("Amount").first().fill("36");
+
+  // Chloe hasn't heard that Anna deleted it: her edit brings it back.
+  await connection.hold();
+  await deleteExpense(anna, "Pizza");
+  for (const page of [ben, dora]) {
+    await expect(expenseRow(page, "Pizza")).toHaveCount(0);
+  }
+  await chloes.getByRole("button", { name: "Save" }).click();
+  await connection.release();
+
+  for (const page of [anna, ben, dora, chloe]) {
+    await expect(expenseRow(page, "Pizza")).toContainText("€36.00");
+    await expect(page.locator(".sheet, .subpage")).toHaveCount(0);
+  }
 });

@@ -1,7 +1,7 @@
 // The recorded payments, under the balances they changed. Tapping one opens
 // its details, which is also where it can be deleted: a payment recorded by
 // mistake, or twice, otherwise leaves a debt nobody can explain or undo.
-import { useState } from "preact/hooks";
+import { useLayoutEffect, useState } from "preact/hooks";
 import {
   deleteSettlement,
   getMember,
@@ -38,6 +38,12 @@ export function Payments() {
 
   // By id: a payment someone else deletes closes its own sheet.
   const open = payments.find((p) => p.id === openId);
+  // For good: the same payment recorded again gets the same id, and must not
+  // open the sheet by itself.
+  const gone = openId !== null && !open;
+  useLayoutEffect(() => {
+    if (gone) close();
+  }, [gone]);
 
   const nameOf = (id: MemberId): string => getMember(id)?.name || "Someone";
   const sentence = (p: Settlement): string =>

@@ -229,3 +229,46 @@ export const position = (page: Page, name: string): Locator =>
   page.locator(".row-static", {
     has: page.locator(".position-name", { hasText: name }),
   });
+
+/**
+ * Cuts `page` off from what the others send until the returned function is
+ * called, while its own changes still go out: that is how two edits come to be
+ * made without either person having seen the other's. Call before openAs, and
+ * `hold()` when the connection drops.
+ */
+export async function flakyConnection(
+  page: Page,
+): Promise<{ hold: () => Promise<void>; release: () => Promise<void> }> {
+  await page.addInitScript(() => {
+    const w = window as unknown as {
+      heldUpdates: StorageEvent[] | null;
+      releaseUpdates: () => void;
+    };
+    w.heldUpdates = null;
+    // Runs before the mock host's own listener, which is added later.
+    window.addEventListener("storage", (e) => {
+      if (!w.heldUpdates) return;
+      e.stopImmediatePropagation();
+      w.heldUpdates.push(e);
+    });
+    w.releaseUpdates = () => {
+      const held = w.heldUpdates ?? [];
+      w.heldUpdates = null;
+      for (const e of held) {
+        window.dispatchEvent(
+          new StorageEvent("storage", { key: e.key, newValue: e.newValue }),
+        );
+      }
+    };
+  });
+  return {
+    hold: () =>
+      page.evaluate(() => {
+        (window as unknown as { heldUpdates: unknown[] }).heldUpdates = [];
+      }),
+    release: () =>
+      page.evaluate(() =>
+        (window as unknown as { releaseUpdates: () => void }).releaseUpdates(),
+      ),
+  };
+}

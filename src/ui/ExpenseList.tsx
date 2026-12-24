@@ -1,7 +1,7 @@
 // The Expenses tab: what the group spent and your share of it, then a
 // newest-first list grouped by day, plus the add/edit sheet.
 import { Fragment } from "preact";
-import { useState } from "preact/hooks";
+import { useLayoutEffect, useState } from "preact/hooks";
 import { getSettings, listExpenses, listMembers } from "../state/doc";
 import { splitShares } from "../state/balances";
 import {
@@ -77,6 +77,14 @@ export function ExpenseList() {
     id === null ? undefined : expenses.find((e) => e.id === id);
   const viewing = find(viewId);
   const editing = editId === "new" ? undefined : find(editId);
+  // Deleted by someone else: closed for good. An edit made elsewhere at the
+  // same moment brings the expense back, which must not open it by itself.
+  const viewGone = viewId !== null && !viewing;
+  const editGone = editId !== null && editId !== "new" && !editing;
+  useLayoutEffect(() => {
+    if (viewGone) setViewId(null);
+    if (editGone) setEditId(null);
+  }, [viewGone, editGone]);
 
   const addBtn = () => setEditId("new");
 
