@@ -138,6 +138,6 @@ Two known gaps in the automated coverage, for honesty:
 - y-webxdc attaches `info` only to the **first** update of a session, so the
   chat-line tests assert `editInfo()` — the function the provider calls — rather
   than an intercepted `sendUpdate`.
-- The provider's ~10 s autosave loop is bypassed; every writer calls `flush()`
-  synchronously and that is what the tests drive. **M13** is what actually
-  exercises the timer.
+- The provider's ~10 s autosave timer runs on a fake clock against a mock chat
+  (`the autosave timer alone delivers…`, sync-edge). A webview that suspends
+  timers in the background is still only exercised by **M13**.
