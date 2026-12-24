@@ -11,7 +11,7 @@
 // disagree about what the payer will actually see.
 
 import { buildEpcPayload, validateEpcParams, type EpcParams } from "./epcqr";
-import { buildSpdPayload, validateSpdParams } from "./spd";
+import { SPD_CURRENCY, buildSpdPayload, validateSpdParams } from "./spd";
 
 export interface BankQrParams {
   name: string;
@@ -59,7 +59,8 @@ export function bankQr(p: BankQrParams): BankQr {
     message: p.reference,
     bic: p.bic,
   };
-  if (!validateSpdParams(spd)) {
+  const spdError = validateSpdParams(spd);
+  if (!spdError) {
     return {
       ok: true,
       format: "SPD",
@@ -70,7 +71,8 @@ export function bankQr(p: BankQrParams): BankQr {
     };
   }
 
-  // Report the EUR gate, not the Czech one: it is the reason that applies to
-  // almost everyone who reaches this branch.
-  return { ok: false, reason: epcError };
+  // Outside CZK, report the EUR gate, not the Czech one: it is the reason that
+  // applies to almost everyone who reaches this branch.
+  const isCzk = p.currency.trim().toUpperCase() === SPD_CURRENCY;
+  return { ok: false, reason: isCzk ? spdError : epcError };
 }
