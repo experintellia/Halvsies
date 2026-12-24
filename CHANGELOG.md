@@ -25,6 +25,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   both keep their change. If one changes the total while the other switches to
   exact amounts, the amounts are scaled to the new total.
 - The same payment recorded by both sides while one is offline counts once.
+- People who claim each other as "That's me" at the same moment after an import
+  no longer vanish from the group, and nobody's balance moves.
 
 ## [0.3.0] — 2026-10-14
 

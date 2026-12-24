@@ -460,6 +460,68 @@ bothOrders("claiming a member while others work (%s)", (_, ca, cb) => {
 });
 
 describe("claims that point at each other", () => {
+  /**
+   * A backup naming everyone, restored before any of them opened the app: to
+   * each of them the others look unclaimed. Each then claims the next one.
+   */
+  function claimInCircle(addrs: MemberId[]): Store[] {
+    const file = createDoc();
+    for (const addr of addrs) file.registerSelf(addr, addr[0].toUpperCase());
+    file.addExpense(
+      expense("001", {
+        payerId: addrs[0],
+        split: { mode: "exact", entries: { [addrs[1]]: 3000 } },
+      }),
+    );
+    file.recordPayment(payment(addrs[1], addrs[0], 1000));
+    const importer = peer(50);
+    importer.importSnapshot(file.exportSnapshot());
+
+    const claimed = addrs.map((addr, i) => {
+      const name = addr[0].toUpperCase();
+      const first = peer(1 + i);
+      push(importer, first);
+      first.registerSelf(addr, name);
+      // Reopened, still offline: a new session writes under a new client id.
+      // That is what lets every claim beat its target's own registration.
+      const s = peer(100 + i);
+      push(first, s);
+      s.registerSelf(addr, name);
+      expect(s.claimMember(addrs[(i + 1) % addrs.length])).toBeNull();
+      return s;
+    });
+    syncAll(...claimed);
+    addrs.forEach((addr, i) => {
+      const claimer = addrs[(i + addrs.length - 1) % addrs.length];
+      expect(claimed[0].getMember(addr)?.mergedInto).toBe(claimer);
+    });
+    return claimed;
+  }
+
+  it.each([2, 3])("%i people in a circle all stay themselves", (n) => {
+    const addrs = [ANNA, BOB, CAROL].slice(0, n);
+    const peers = claimInCircle(addrs);
+    const others = Object.fromEntries(addrs.map((id) => [id, 0]));
+
+    for (const p of peers) {
+      expect(p.listMembers().map((m) => m.id)).toEqual(addrs);
+      expect(balancesOf(p)).toEqual({ ...others, [ANNA]: 2000, [BOB]: -2000 });
+    }
+    expectAgreement(...peers);
+  });
+
+  it("somebody claimed by one of them still counts as that person", () => {
+    const peers = claimInCircle([ANNA, BOB]);
+    const gran = peers[0].addVirtualMember("Grandma", 1).id;
+    peers[0].addExpense(expense("002", { payerId: gran }));
+    peers[0].claimMember(gran);
+    syncAll(...peers);
+
+    expect(peers[1].listExpenses()[1].payerId).toBe(ANNA);
+    expect(peers[1].listMembers().map((m) => m.id)).toEqual([ANNA, BOB]);
+    expectAgreement(...peers);
+  });
+
   it("a chain made at the same moment ends at its last claimer", () => {
     // Dan claims Grandma while Carol, to whom Dan is only a name, claims him.
     const file = createDoc();
