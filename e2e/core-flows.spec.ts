@@ -3,12 +3,15 @@
 import { expect, test, type Page } from "@playwright/test";
 import {
   addExpense,
+  addMethod,
   addVirtualMember,
   confirmPayment,
   deleteExpense,
   openEditExpense,
+  openAs,
   openNewExpense,
   position,
+  setUpGroup,
   sheet,
   startGroup,
   tab,
@@ -171,4 +174,32 @@ test("editing and deleting expenses after a payment reopens only the difference"
       page.getByRole("heading", { name: "Nothing to settle" }),
     ).toBeVisible();
   }
+});
+
+test("yen are split, paid and linked in whole yen", async ({
+  page: anna,
+  context,
+}) => {
+  await openAs(anna, "Anna");
+  await setUpGroup(anna, "Kyoto", "JPY");
+  const ben = await context.newPage();
+  await openAs(ben, "Ben");
+  await expect(anna.locator(".app-header")).toContainText("2 people");
+  await addVirtualMember(anna, "Grandma");
+  await addMethod(ben, "PayPal", { "PayPal handle": "benb" });
+
+  await addExpense(ben, { amount: "1,000", title: "Ramen" });
+  await tab(anna, "Balances");
+  await expect(anna.locator(".hero-amount")).toHaveText(/^¥33[34]$/);
+  const yen = (await anna.locator(".hero-amount").innerText()).slice(1);
+  await anna.getByRole("button", { name: "Pay Ben" }).click();
+  await expect(
+    sheet(anna).getByRole("link", { name: /Open PayPal/ }),
+  ).toHaveAttribute("href", `https://paypal.me/benb/${yen}JPY`);
+  await sheet(anna).getByRole("button", { name: "Mark as paid" }).click();
+  await sheet(anna).getByRole("button", { name: "Yes, record it" }).click();
+
+  // Only Grandma still owes, and her part and Anna's make up the difference.
+  await tab(ben, "Balances");
+  await expect(ben.locator(".hero-amount")).toHaveText(/^¥33[34]$/);
 });

@@ -6,6 +6,7 @@ import { getSettings, listExpenses, listMembers } from "../state/doc";
 import { splitShares } from "../state/balances";
 import {
   formatMoney,
+  moneyUnit,
   type Expense,
   type ExpenseId,
   type MemberId,
@@ -89,7 +90,9 @@ export function ExpenseList() {
   const addBtn = () => setEditId("new");
 
   const myShareOf = (expense: Expense): number | undefined =>
-    selfId ? (splitShares(expense, memberIds)[selfId] ?? 0) : undefined;
+    selfId
+      ? (splitShares(expense, memberIds, moneyUnit(currency))[selfId] ?? 0)
+      : undefined;
   const totalCents = expenses.reduce((sum, e) => sum + e.amountCents, 0);
   const myTotalCents = selfId
     ? expenses.reduce((sum, e) => sum + (myShareOf(e) ?? 0), 0)

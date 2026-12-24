@@ -25,6 +25,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   both keep their change. If one changes the total while the other switches to
   exact amounts, the amounts are scaled to the new total.
 - The same payment recorded by both sides while one is offline counts once.
+- Recording and then deleting a payment no longer takes along the same payment
+  recorded by someone else at the same moment.
+- Currencies without decimals, such as yen, won and forint, are split, shown
+  and sent to PayPal in whole units. If that leaves someone who was settled a
+  few yen short, after importing an older backup or changing to such a currency,
+  the Balances tab says why.
+- Merging your old self into you after a restore no longer moves leftover cents
+  between people, which made a settled group owe small amounts again. (One can
+  still move if both of you were in the same split.)
 - People who claim each other as "That's me" at the same moment after an import
   no longer vanish from the group, and nobody's balance moves.
 - Restoring a backup keeps the restored amounts when someone edits another
@@ -32,7 +41,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A sheet or form that closed because someone else paid or deleted something no
   longer reopens by itself.
 - Someone removed from the group while an expense form is open is no longer
-  charged by it.
+  charged by it, and someone who claims a member meanwhile is charged once.
 - A payment gets the date where you are, not the UTC date.
 - Importing payment details no longer loses the note to payers.
 - "12,000" and "12.000" are read as twelve thousand, not 12.00.

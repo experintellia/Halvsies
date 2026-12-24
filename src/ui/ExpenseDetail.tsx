@@ -9,7 +9,12 @@ import {
   listSettlements,
 } from "../state/doc";
 import { splitShares } from "../state/balances";
-import { formatMoney, type Expense, type MemberId } from "../state/model";
+import {
+  formatMoney,
+  moneyUnit,
+  type Expense,
+  type MemberId,
+} from "../state/model";
 import { useDocValue } from "./useDoc";
 import { Sheet } from "./components/Sheet";
 import { Avatar } from "./components/Avatar";
@@ -45,8 +50,8 @@ export function ExpenseDetail({
   if (!expense) return null;
 
   const memberIds = members.map((m) => m.id);
-  const shares = splitShares(expense, memberIds);
-  // Sorted by id, matching splitShares' own ordering, so every peer sees the
+  const shares = splitShares(expense, memberIds, moneyUnit(currency));
+  // Sorted by id, so every peer sees the
   // same list even when the roster differs.
   const shareIds = Object.keys(shares).sort();
   const payer = getMember(expense.payerId);

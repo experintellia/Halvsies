@@ -15,6 +15,7 @@ import {
   MAX_AMOUNT_CENTS,
   fitExactSplit,
   netBalances,
+  toWholeUnits,
   validateSplit,
 } from "./balances";
 import { simplifyDebts } from "./simplify";
@@ -22,6 +23,7 @@ import {
   formatMoney,
   hasPaymentDetails,
   isCurrencyCode,
+  moneyUnit,
   newId,
   type CustomPaymentMethod,
   type Expense,
@@ -32,6 +34,7 @@ import {
   type Settings,
   type Settlement,
   type SettlementId,
+  type Split,
 } from "./model";
 
 /** Fallback until someone picks a currency in settings. */
@@ -182,9 +185,9 @@ export function removalBlockedBy(
  * member reads. Pure. When both were in the split their shares add up; an even
  * split becomes weights (1 each, 2 for the merged member) so the merged
  * member keeps owing both shares.
- * ponytail: remainder cents go by id order, so a merge can move 1 cent of an
- * even/weights split between participants (still sums exactly, same on
- * every peer).
+ * ponytail: remainder cents go by id order. `to` takes the place of `from` in
+ * it, so nobody's share moves, except when both were in the split: then 1 cent
+ * can (still sums exactly, same on every peer).
  */
 export function mergeMemberInExpense(
   e: Expense,
@@ -203,8 +206,17 @@ export function mergeMemberInExpense(
       if (id !== from) next[id] = mode === "even" ? 1 : n;
     }
     const add = mode === "even" ? 1 : entries[from];
-    next[to] = both ? next[to] + add : add;
-    split = { mode: both && mode === "even" ? "weights" : mode, entries: next };
+    // Capped: two huge weights from a crafted file would add up to Infinity.
+    next[to] = both ? Math.min(Number.MAX_VALUE, next[to] + add) : add;
+    const placeOf = { ...e.split.placeOf };
+    const place = has(placeOf, from) ? placeOf[from] : from;
+    delete placeOf[from];
+    if (!both) placeOf[to] = place;
+    split = {
+      mode: both && mode === "even" ? "weights" : mode,
+      entries: next,
+      ...(Object.keys(placeOf).length > 0 && { placeOf }),
+    };
   }
   return {
     ...e,
@@ -263,8 +275,8 @@ export function expenseChanges(
 
 /**
  * Id for a newly recorded payment, derived from the payment itself: two people
- * who each record the same one before seeing the other's entry write the same
- * key, so it counts once. A later payment of the same amount between the same
+ * who each record the same one before seeing the other's entry use the same
+ * id, so it counts once (each under a key of their own, see recordPayment). A later payment of the same amount between the same
  * two takes the next free number.
  */
 function paymentId(
@@ -372,6 +384,17 @@ export function parseProfileFile(json: string): PaymentProfile {
   return parseProfileValue(raw.profile, "the payment details file");
 }
 
+/** `split` with a file's `placeOf` (see Split), as far as it makes sense. */
+function parsePlaces(raw: unknown, split: Split): Split {
+  if (!isObj(raw)) return split;
+  const placeOf: Record<MemberId, MemberId> = {};
+  for (const [id, place] of Object.entries(raw)) {
+    if (has(split.entries, id) && typeof place === "string")
+      placeOf[id] = place;
+  }
+  return Object.keys(placeOf).length > 0 ? { ...split, placeOf } : split;
+}
+
 /** Parse + validate an exported snapshot. Throws a human-readable Error. */
 export function parseSnapshot(json: string): Snapshot {
   let raw: unknown = undefined;
@@ -441,7 +464,7 @@ export function parseSnapshot(json: string): Snapshot {
       title: typeof v.title === "string" ? v.title : "",
       amountCents: v.amountCents as number,
       payerId: v.payerId,
-      split: { mode, entries },
+      split: parsePlaces(split.placeOf, { mode, entries }),
       date: str(v.date) || "",
       category: str(v.category),
       createdBy: str(v.createdBy) || v.payerId,
@@ -507,6 +530,7 @@ export function createDoc() {
   const yExpenses = doc.getMap<Expense>("expenses");
   /** `<expense id>|<field>` → that field's latest value; wins over the entry. */
   const yExpenseEdits = doc.getMap<{ value: unknown }>("expenseEdits");
+  /** Keyed by id, or `<id>|<client id>`: entries with one id are one payment. */
   const ySettlements = doc.getMap<Settlement>("settlements");
 
   /**
@@ -625,8 +649,16 @@ export function createDoc() {
     for (const field of EDITABLE) yExpenseEdits.delete(editKey(id, field));
   }
 
+  const unit = (): number => moneyUnit(getSettings().groupCurrency);
+
   /** Sorted by id, which is chronological given ULID-ish ids (model.newId). */
   function listExpenses(): Expense[] {
+    const u = unit();
+    return storedExpenses().map((e) => toWholeUnits(e, u));
+  }
+
+  /** Before rounding to the currency's unit: what a backup has to keep. */
+  function storedExpenses(): Expense[] {
     const c = claims();
     return [...yExpenses.values()]
       .map((e) =>
@@ -638,11 +670,29 @@ export function createDoc() {
       .sort(byId);
   }
 
-  /** Payments between a claimed member and their claimer net to zero: hidden. */
   function listSettlements(): Settlement[] {
+    const u = unit();
+    return storedSettlements().map((s) =>
+      s.amountCents % u === 0
+        ? s
+        : { ...s, amountCents: Math.round(s.amountCents / u) * u },
+    );
+  }
+
+  /**
+   * One entry per payment, before rounding to the currency's unit. Payments
+   * between a claimed member and their claimer net to zero: hidden.
+   */
+  function storedSettlements(): Settlement[] {
     const into = new Map(claims());
     const r = (id: MemberId): MemberId => into.get(id) ?? id;
-    return [...ySettlements.values()]
+    const byPayment = new Map<SettlementId, Settlement>();
+    // Recorded by several people: every peer must show the same one.
+    for (const key of [...ySettlements.keys()].sort()) {
+      const s = ySettlements.get(key)!;
+      if (!byPayment.has(s.id)) byPayment.set(s.id, s);
+    }
+    return [...byPayment.values()]
       .map((s) =>
         into.size === 0
           ? s
@@ -655,6 +705,33 @@ export function createDoc() {
       )
       .filter((s) => s.fromId !== s.toId)
       .sort(byId);
+  }
+
+  /**
+   * Does somebody who was settled owe (or get) money only because amounts are
+   * now read in whole units? Happens to a ledger with cents in a currency
+   * without them: a backup from an older version, or a group that changed currency.
+   */
+  function hasRoundingLeftovers(): boolean {
+    const u = unit();
+    if (u === 1) return false;
+    const expenses = storedExpenses();
+    const settlements = storedSettlements();
+    const cents = (n: number): boolean => n % u !== 0;
+    if (
+      !settlements.some((s) => cents(s.amountCents)) &&
+      !expenses.some(
+        (e) =>
+          cents(e.amountCents) ||
+          (e.split.mode === "exact" &&
+            Object.values(e.split.entries).some(cents)),
+      )
+    ) {
+      return false;
+    }
+    const before = netBalances(expenses, settlements, []);
+    const now = netBalances(listExpenses(), listSettlements(), [], u);
+    return Object.keys(now).some((id) => now[id] !== 0 && before[id] === 0);
   }
 
   /** Your own member entry, as registerSelf writes it. */
@@ -684,6 +761,7 @@ export function createDoc() {
         listExpenses(),
         listSettlements(),
         listMembers().map((m) => m.id),
+        unit(),
       ),
     );
     const change = last;
@@ -772,8 +850,8 @@ export function createDoc() {
     flush();
   }
 
-  function addSettlement(s: Settlement): void {
-    doc.transact(() => ySettlements.set(s.id, s));
+  function addSettlement(s: Settlement, key: string = s.id): void {
+    doc.transact(() => ySettlements.set(key, s));
     last = {
       kind: "settle",
       fromId: s.fromId,
@@ -783,15 +861,30 @@ export function createDoc() {
     flush();
   }
 
-  /** Record a payment, once however many people record it (see paymentId). */
+  /**
+   * Record a payment, once however many people record it (see paymentId). The
+   * key is this session's own: were it shared, someone recording and deleting
+   * the payment could take along the entry another person made meanwhile.
+   */
   function recordPayment(p: Omit<Settlement, "id">): void {
-    addSettlement({ ...p, id: paymentId((id) => ySettlements.has(id), p) });
+    const taken = new Set([...ySettlements.values()].map((s) => s.id));
+    const id = paymentId((x) => taken.has(x), p);
+    addSettlement({ ...p, id }, paymentKey(id));
+  }
+
+  const paymentKey = (id: SettlementId): string => `${id}|${doc.clientID}`;
+
+  /** Every entry of a payment, whoever recorded it. */
+  function deletePayment(id: SettlementId): void {
+    for (const [key, s] of [...ySettlements.entries()]) {
+      if (s.id === id) ySettlements.delete(key);
+    }
   }
 
   function deleteSettlement(id: SettlementId): void {
     const prev = listSettlements().find((s) => s.id === id);
     if (!prev) return;
-    doc.transact(() => ySettlements.delete(id));
+    doc.transact(() => deletePayment(id));
     last = {
       kind: "unsettle",
       fromId: prev.fromId,
@@ -1017,8 +1110,8 @@ export function createDoc() {
             .filter((m) => yProfiles.has(m.id))
             .map((m) => [m.id, yProfiles.get(m.id)!]),
         ),
-        expenses: byKey(listExpenses()),
-        settlements: byKey(listSettlements()),
+        expenses: byKey(storedExpenses()),
+        settlements: byKey(storedSettlements()),
       },
       null,
       2,
@@ -1079,7 +1172,8 @@ export function createDoc() {
         putExpense(e, before.get(e.id));
       }
       for (const s of Object.values(snap.settlements)) {
-        ySettlements.set(s.id, s);
+        deletePayment(s.id);
+        ySettlements.set(paymentKey(s.id), s);
       }
     });
     last = { kind: "import" };
@@ -1114,6 +1208,7 @@ export function createDoc() {
     getProfile,
     listExpenses,
     listSettlements,
+    hasRoundingLeftovers,
     editInfo,
     addExpense,
     updateExpense,
@@ -1239,6 +1334,7 @@ export const {
   getProfile,
   listExpenses,
   listSettlements,
+  hasRoundingLeftovers,
   addExpense,
   updateExpense,
   deleteExpense,

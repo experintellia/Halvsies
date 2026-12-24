@@ -2,7 +2,7 @@
 // floats in any returned value, no Date.now()/Math.random() — every peer must
 // compute byte-identical results from the same ledger.
 
-import type { Expense, MemberId, Settlement } from "./model";
+import type { Expense, MemberId, Settlement, Split } from "./model";
 
 /**
  * Largest bookable amount, in cents (€999,999,999.99) — the EPC069-12 cap,
@@ -12,12 +12,17 @@ import type { Expense, MemberId, Settlement } from "./model";
 export const MAX_AMOUNT_CENTS = 99999999999;
 
 /**
- * Ascending id order. The default comparator is UTF-16 code-unit order:
+ * Ascending id order, a claimer in the place of whoever they claimed (see
+ * Split.placeOf). The default comparator is UTF-16 code-unit order:
  * locale-independent (unlike localeCompare) and therefore identical on every
  * peer, which is what makes remainder distribution reproducible.
  */
-function sortedIds(entries: Record<MemberId, number>): MemberId[] {
-  return Object.keys(entries).sort();
+function sortedIds({ entries, placeOf = {} }: Omit<Split, "mode">): MemberId[] {
+  const place = (id: MemberId): MemberId =>
+    Object.prototype.hasOwnProperty.call(placeOf, id) ? placeOf[id] : id;
+  return Object.keys(entries)
+    .sort()
+    .sort((a, b) => (place(a) < place(b) ? -1 : place(a) > place(b) ? 1 : 0));
 }
 
 /** Even split: base cents each, the leftover cents to the lowest ids. */
@@ -42,14 +47,26 @@ function evenShares(
  * `_memberIds` is part of the shared call signature but unused here: the
  * participant set lives in `expense.split.entries`, and shares of members
  * missing from the roster must still be returned rather than dropped.
+ *
+ * `unit` is the currency's moneyUnit(): shares are multiples of it as long as
+ * the amount is one.
  */
 export function splitShares(
   expense: Expense,
   _memberIds: MemberId[],
+  unit = 1,
 ): Record<MemberId, number> {
   const { mode, entries } = expense.split;
-  const ids = sortedIds(entries);
+  const ids = sortedIds(expense.split);
   if (ids.length === 0) return {};
+  if (unit > 1 && mode !== "exact" && expense.amountCents % unit === 0) {
+    const out = splitShares(
+      { ...expense, amountCents: expense.amountCents / unit },
+      _memberIds,
+    );
+    for (const id of ids) out[id] *= unit;
+    return out;
+  }
 
   if (mode === "exact") {
     const out: Record<MemberId, number> = {};
@@ -112,16 +129,50 @@ export function splitShares(
  */
 export function fitExactSplit(expense: Expense): Expense {
   const { mode, entries } = expense.split;
-  const ids = sortedIds(entries);
+  const ids = sortedIds(expense.split);
   if (mode !== "exact" || ids.length === 0) return expense;
   if (ids.reduce((sum, id) => sum + entries[id], 0) === expense.amountCents) {
     return expense;
   }
   const scaled = splitShares(
-    { ...expense, split: { mode: "weights", entries } },
+    { ...expense, split: { ...expense.split, mode: "weights" } },
     ids,
   );
-  return { ...expense, split: { mode, entries: scaled } };
+  return { ...expense, split: { ...expense.split, entries: scaled } };
+}
+
+/**
+ * `expense` in whole units of its currency (see moneyUnit), for one entered
+ * before splits were whole or while the group had another currency. Pure, and
+ * the same expense when it already is.
+ */
+export function toWholeUnits(expense: Expense, unit: number): Expense {
+  if (unit === 1) return expense;
+  const { mode, entries } = expense.split;
+  const ids = sortedIds(expense.split);
+  const amountCents = Math.max(
+    unit,
+    Math.round(expense.amountCents / unit) * unit,
+  );
+  if (
+    amountCents === expense.amountCents &&
+    (mode !== "exact" || ids.every((id) => entries[id] % unit === 0))
+  ) {
+    return expense;
+  }
+  const whole = { ...expense, amountCents };
+  if (mode !== "exact") return whole;
+  return {
+    ...whole,
+    split: {
+      ...expense.split,
+      entries: splitShares(
+        { ...whole, split: { ...expense.split, mode: "weights" } },
+        ids,
+        unit,
+      ),
+    },
+  };
 }
 
 /** null when the split is bookable, otherwise a short reason for the UI. */
@@ -176,6 +227,7 @@ export function netBalances(
   expenses: Expense[],
   settlements: Settlement[],
   memberIds: MemberId[],
+  unit = 1,
 ): Record<MemberId, number> {
   // No prototype: an id like "constructor" must start at 0, not at a function.
   const out: Record<MemberId, number> = Object.create(null);
@@ -185,7 +237,7 @@ export function netBalances(
   for (const id of memberIds) bump(id, 0);
 
   for (const expense of expenses) {
-    const shares = splitShares(expense, memberIds);
+    const shares = splitShares(expense, memberIds, unit);
     let distributed = 0;
     for (const id of Object.keys(shares)) {
       bump(id, -shares[id]);

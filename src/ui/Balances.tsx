@@ -7,6 +7,7 @@
 import { useLayoutEffect, useState } from "preact/hooks";
 import {
   getSettings,
+  hasRoundingLeftovers,
   listExpenses,
   listMembers,
   listSettlements,
@@ -14,7 +15,12 @@ import {
 import { useDocValue } from "./useDoc";
 import { netBalances } from "../state/balances";
 import { simplifyDebts } from "../state/simplify";
-import { formatMoney, type Member, type Transfer } from "../state/model";
+import {
+  formatMoney,
+  moneyUnit,
+  type Member,
+  type Transfer,
+} from "../state/model";
 import { Avatar } from "./components/Avatar";
 import { Icon } from "./components/Icon";
 import { Row } from "./components/Row";
@@ -39,6 +45,7 @@ export function Balances() {
   const members = useDocValue(listMembers);
   const expenses = useDocValue(listExpenses);
   const settlements = useDocValue(listSettlements);
+  const leftovers = useDocValue(hasRoundingLeftovers);
   const [selected, setSelected] = useState<Selection | null>(null);
   // Editing the payment details of a creditor who doesn't use the app, from
   // their pay sheet; Back returns to that same sheet, details now filled in.
@@ -48,7 +55,12 @@ export function Balances() {
   const currency = settings.groupCurrency;
   const money = (cents: number) => formatMoney(cents, currency);
   const memberIds = members.map((m) => m.id);
-  const balances = netBalances(expenses, settlements, memberIds);
+  const balances = netBalances(
+    expenses,
+    settlements,
+    memberIds,
+    moneyUnit(currency),
+  );
   const transfers = simplifyDebts(balances);
   const mine = transfers.filter((t) => t.fromId === self || t.toId === self);
   const others = transfers.filter((t) => t.fromId !== self && t.toId !== self);
@@ -229,6 +241,13 @@ export function Balances() {
           </div>
         )}
       </section>
+      {leftovers && (
+        <p className="fine">
+          Small debts can be rounding leftovers: this group has {currency}{" "}
+          amounts with decimals, from an older backup or another currency. Mark
+          them as paid to clear them.
+        </p>
+      )}
 
       <h2 className="section-label">Everyone</h2>
       <div className="list" role="list">

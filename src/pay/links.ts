@@ -7,6 +7,7 @@ import type {
   CustomPaymentMethod,
   PaymentProfile,
 } from "../state/model";
+import { moneyUnit } from "../state/model";
 
 export type PayMethodKind =
   | "paypal"
@@ -87,10 +88,15 @@ function encodeRfc3986(value: string): string {
   );
 }
 
-/** Integer cents -> "23.50". No locale, no separators: a URL parameter, not a display string. */
-export function amountForUrl(cents: number): string {
+/**
+ * Integer cents -> "23.50", or "1500" in a currency without decimals (PayPal
+ * documents an error for "1500.00" yen). No locale, no separators: a URL
+ * parameter, not a display string.
+ */
+export function amountForUrl(cents: number, currency = ""): string {
   const sign = cents < 0 ? "-" : "";
   const abs = Math.abs(Math.round(cents));
+  if (moneyUnit(currency) > 1) return `${sign}${Math.round(abs / 100)}`;
   const whole = Math.floor(abs / 100);
   const frac = (abs % 100).toString().padStart(2, "0");
   return `${sign}${whole}.${frac}`;
@@ -123,7 +129,7 @@ export function paypalLink(
     id: "paypal",
     kind: "paypal",
     label: "PayPal",
-    url: `https://paypal.me/${encodeURIComponent(handle)}/${amountForUrl(amountCents)}${encodeURIComponent(currency)}`,
+    url: `https://paypal.me/${encodeURIComponent(handle)}/${amountForUrl(amountCents, currency)}${encodeURIComponent(currency)}`,
     amountPrefilled: true,
   };
 }
@@ -355,11 +361,24 @@ export function cryptoLink(
   let address = method.address.trim();
   // Wallets often copy the whole URI: keep its address, not the scheme (added
   // back below) or its parameters (an amount from some other payment).
+  let chain = "";
   if (address.toLowerCase().startsWith(`${scheme}:`)) {
-    address = address.slice(scheme.length + 1).split("?")[0];
+    address = address
+      .slice(scheme.length + 1)
+      .split("?")[0]
+      .replace(/^\/\//, "")
+      .trim();
+    if (scheme === "ethereum") {
+      // ERC-681. With a function ("/transfer") the address is a token's
+      // contract, not the payee: money sent there is gone, so refuse it.
+      if (address.includes("/")) return null;
+      address = address.replace(/^pay-/i, "");
+      chain = /@\d+$/.exec(address)?.[0] ?? "";
+      address = address.slice(0, address.length - chain.length);
+    }
   }
   if (!address) return null; // non-empty is the only address check: no checksum validation
-  let url = `${scheme}:${encodeRfc3986(address)}`;
+  let url = `${scheme}:${encodeRfc3986(address)}${chain}`;
   if (scheme === "monero") {
     const params: string[] = [];
     if (reference.trim())
@@ -402,7 +421,7 @@ export function customLink(
   if (validateCustomTemplate(template) !== null) return null;
   const url = template
     .split("{amount}")
-    .join(amountForUrl(amountCents))
+    .join(amountForUrl(amountCents, currency))
     .split("{currency}")
     .join(encodeURIComponent(currency))
     .split("{ref}")
