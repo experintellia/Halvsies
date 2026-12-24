@@ -142,6 +142,27 @@ export function isCurrencyCode(v: unknown): v is string {
   return typeof v === "string" && /^[A-Za-z]{3}$/.test(v);
 }
 
+/**
+ * Currencies nobody pays fractions of. A fixed list rather than what Intl
+ * says: that depends on the engine's version, and every peer has to split to
+ * the same unit. It is ICU 78's list, plus TWD, whose decimals PayPal refuses.
+ */
+const WHOLE_CURRENCIES = new Set(
+  (
+    "AFN ALL BIF CLP COP DJF GNF HUF IDR IQD IRR ISK JPY KMF KPW KRW LAK LBP " +
+    "MGA MMK PKR PYG RWF SLL SOS SYP TWD UGX VND VUV XAF XOF XPF YER"
+  ).split(" "),
+);
+
+/**
+ * The smallest amount payable in `currency`, in the ledger's hundredths: 1 for
+ * most, 100 for yen and the like. Amounts are stored in hundredths either way,
+ * so a group can change its currency without rewriting anything.
+ */
+export function moneyUnit(currency: string): number {
+  return WHOLE_CURRENCIES.has(currency.toUpperCase()) ? 100 : 1;
+}
+
 /** Formats integer cents as a localized currency string. Divides by 100 only here. */
 export function formatMoney(
   cents: number,
@@ -152,9 +173,18 @@ export function formatMoney(
   // an older build can sync a malformed code. Falling back to a plain number
   // keeps the UI (and the provider flush) alive instead of throwing RangeError.
   if (!isCurrencyCode(currency)) return (cents / 100).toFixed(2);
+  const options: Intl.NumberFormatOptions = { style: "currency", currency };
+  // Show the decimals we split to, whatever this engine's default is. Three
+  // (Kuwaiti dinar) stay: they only add a zero.
+  const { maximumFractionDigits: usual = 2 } = new Intl.NumberFormat(
+    locale,
+    options,
+  ).resolvedOptions();
+  const digits = moneyUnit(currency) > 1 ? 0 : Math.max(2, usual);
   return new Intl.NumberFormat(locale, {
-    style: "currency",
-    currency,
+    ...options,
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
   }).format(cents / 100);
 }
 

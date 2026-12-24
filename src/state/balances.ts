@@ -42,14 +42,26 @@ function evenShares(
  * `_memberIds` is part of the shared call signature but unused here: the
  * participant set lives in `expense.split.entries`, and shares of members
  * missing from the roster must still be returned rather than dropped.
+ *
+ * `unit` is the currency's moneyUnit(): shares are multiples of it as long as
+ * the amount is one.
  */
 export function splitShares(
   expense: Expense,
   _memberIds: MemberId[],
+  unit = 1,
 ): Record<MemberId, number> {
   const { mode, entries } = expense.split;
   const ids = sortedIds(entries);
   if (ids.length === 0) return {};
+  if (unit > 1 && mode !== "exact" && expense.amountCents % unit === 0) {
+    const out = splitShares(
+      { ...expense, amountCents: expense.amountCents / unit },
+      _memberIds,
+    );
+    for (const id of ids) out[id] *= unit;
+    return out;
+  }
 
   if (mode === "exact") {
     const out: Record<MemberId, number> = {};
@@ -124,6 +136,40 @@ export function fitExactSplit(expense: Expense): Expense {
   return { ...expense, split: { mode, entries: scaled } };
 }
 
+/**
+ * `expense` in whole units of its currency (see moneyUnit), for one entered
+ * before splits were whole or while the group had another currency. Pure, and
+ * the same expense when it already is.
+ */
+export function toWholeUnits(expense: Expense, unit: number): Expense {
+  if (unit === 1) return expense;
+  const { mode, entries } = expense.split;
+  const ids = sortedIds(entries);
+  const amountCents = Math.max(
+    unit,
+    Math.round(expense.amountCents / unit) * unit,
+  );
+  if (
+    amountCents === expense.amountCents &&
+    (mode !== "exact" || ids.every((id) => entries[id] % unit === 0))
+  ) {
+    return expense;
+  }
+  const whole = { ...expense, amountCents };
+  if (mode !== "exact") return whole;
+  return {
+    ...whole,
+    split: {
+      mode,
+      entries: splitShares(
+        { ...whole, split: { mode: "weights", entries } },
+        ids,
+        unit,
+      ),
+    },
+  };
+}
+
 /** null when the split is bookable, otherwise a short reason for the UI. */
 export function validateSplit(expense: Expense): string | null {
   const { amountCents, split } = expense;
@@ -176,6 +222,7 @@ export function netBalances(
   expenses: Expense[],
   settlements: Settlement[],
   memberIds: MemberId[],
+  unit = 1,
 ): Record<MemberId, number> {
   // No prototype: an id like "constructor" must start at 0, not at a function.
   const out: Record<MemberId, number> = Object.create(null);
@@ -185,7 +232,7 @@ export function netBalances(
   for (const id of memberIds) bump(id, 0);
 
   for (const expense of expenses) {
-    const shares = splitShares(expense, memberIds);
+    const shares = splitShares(expense, memberIds, unit);
     let distributed = 0;
     for (const id of Object.keys(shares)) {
       bump(id, -shares[id]);

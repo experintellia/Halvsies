@@ -16,6 +16,7 @@ import {
 import { splitShares, validateSplit } from "../state/balances";
 import {
   formatMoney,
+  moneyUnit,
   todayISO,
   newId,
   type Expense,
@@ -223,7 +224,7 @@ export function ExpenseForm({ open, onClose, expense }: ExpenseFormProps) {
   // Until Save is pressed, that is: then it says what's missing.
   const shownError = amountCents > 0 || tried ? error : null;
   const memberIds = members.map((m) => m.id);
-  const shares = splitShares(draft, memberIds);
+  const shares = splitShares(draft, memberIds, moneyUnit(currency));
   const exactAssigned = participants.reduce((s, id) => s + (exact[id] ?? 0), 0);
   const exactDiff = amountCents - exactAssigned;
   // The denominator behind every percentage below — same `?? 1` default that
@@ -249,7 +250,7 @@ export function ExpenseForm({ open, onClose, expense }: ExpenseFormProps) {
           entries: Object.fromEntries(participants.map((id) => [id, 0])),
         },
       };
-      setExact(splitShares(evenDraft, participants));
+      setExact(splitShares(evenDraft, participants, moneyUnit(currency)));
     }
     if (
       next === "weights" &&

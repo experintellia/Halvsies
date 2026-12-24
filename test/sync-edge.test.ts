@@ -641,6 +641,32 @@ bothOrders("payments and settings at the same moment (%s)", (_, ca, cb) => {
     expectAgreement(a, b);
   });
 
+  it("recording and deleting a payment leaves one recorded meanwhile alone", () => {
+    const [a, b] = pair([ca, cb], (s) => s.addExpense(expense("001")));
+    a.recordPayment(payment(BOB, ANNA, 1500));
+    a.deleteSettlement(a.listSettlements()[0].id);
+    b.recordPayment(payment(BOB, ANNA, 1500));
+    syncAll(a, b);
+
+    expect(a.listSettlements()).toHaveLength(1);
+    expect(balancesOf(a)).toEqual({ [ANNA]: 0, [BOB]: 0 });
+    expectAgreement(a, b);
+  });
+
+  it("a payment both recorded is one, and deleting it deletes both entries", () => {
+    const [a, b] = pair([ca, cb], (s) => s.addExpense(expense("001")));
+    a.recordPayment(payment(BOB, ANNA, 1500));
+    b.recordPayment(payment(BOB, ANNA, 1500));
+    syncAll(a, b);
+    expect(a.listSettlements()).toHaveLength(1);
+    expectAgreement(a, b);
+
+    b.deleteSettlement(b.listSettlements()[0].id);
+    syncAll(a, b);
+    expect(a.listSettlements()).toEqual([]);
+    expectAgreement(a, b);
+  });
+
   it("a new group name and a new currency both stick", () => {
     const [a, b] = pair([ca, cb], (s) =>
       s.setSettings({ title: "Trip", groupCurrency: "EUR" }),

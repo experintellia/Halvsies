@@ -7,6 +7,7 @@ import type {
   CustomPaymentMethod,
   PaymentProfile,
 } from "../state/model";
+import { moneyUnit } from "../state/model";
 
 export type PayMethodKind =
   | "paypal"
@@ -87,10 +88,15 @@ function encodeRfc3986(value: string): string {
   );
 }
 
-/** Integer cents -> "23.50". No locale, no separators: a URL parameter, not a display string. */
-export function amountForUrl(cents: number): string {
+/**
+ * Integer cents -> "23.50", or "1500" in a currency without decimals (PayPal
+ * documents an error for "1500.00" yen). No locale, no separators: a URL
+ * parameter, not a display string.
+ */
+export function amountForUrl(cents: number, currency = ""): string {
   const sign = cents < 0 ? "-" : "";
   const abs = Math.abs(Math.round(cents));
+  if (moneyUnit(currency) > 1) return `${sign}${Math.round(abs / 100)}`;
   const whole = Math.floor(abs / 100);
   const frac = (abs % 100).toString().padStart(2, "0");
   return `${sign}${whole}.${frac}`;
@@ -123,7 +129,7 @@ export function paypalLink(
     id: "paypal",
     kind: "paypal",
     label: "PayPal",
-    url: `https://paypal.me/${encodeURIComponent(handle)}/${amountForUrl(amountCents)}${encodeURIComponent(currency)}`,
+    url: `https://paypal.me/${encodeURIComponent(handle)}/${amountForUrl(amountCents, currency)}${encodeURIComponent(currency)}`,
     amountPrefilled: true,
   };
 }
@@ -402,7 +408,7 @@ export function customLink(
   if (validateCustomTemplate(template) !== null) return null;
   const url = template
     .split("{amount}")
-    .join(amountForUrl(amountCents))
+    .join(amountForUrl(amountCents, currency))
     .split("{currency}")
     .join(encodeURIComponent(currency))
     .split("{ref}")

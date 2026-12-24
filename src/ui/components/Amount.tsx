@@ -3,6 +3,7 @@
 // and it always returns an integer or null (never NaN).
 import { useEffect, useRef, useState } from "preact/hooks";
 import { MAX_AMOUNT_CENTS } from "../../state/balances";
+import { moneyUnit } from "../../state/model";
 
 export interface AmountProps {
   valueCents: number;
@@ -22,10 +23,11 @@ export interface AmountProps {
  * decimal separator (or as thousands, before groups of exactly three digits),
  * strips currency symbols/spaces, truncates (never rounds
  * up) beyond 2 decimals, rejects negative amounts, and never returns NaN.
+ * With a `unit` of 100 (yen, see moneyUnit) decimals are cut off altogether.
  * Returns `null` for input that isn't a parseable amount (caller should keep
  * the previously committed value); returns 0 for an empty string.
  */
-export function parseAmountInput(raw: string): number | null {
+export function parseAmountInput(raw: string, unit = 1): number | null {
   const trimmed = raw.trim();
   if (trimmed === "") return 0;
 
@@ -55,10 +57,11 @@ export function parseAmountInput(raw: string): number | null {
   if (intPart === "") intPart = "0";
   if (!/^\d+$/.test(intPart) || !/^\d*$/.test(fracPart)) return null;
 
-  const cents =
+  let cents =
     parseInt(intPart, 10) * 100 +
     (fracPart ? parseInt(fracPart.padEnd(2, "0"), 10) : 0);
   if (!Number.isFinite(cents)) return null;
+  cents -= cents % unit;
   // Reject rather than clamp: past MAX_AMOUNT_CENTS the split math would leave
   // exact-integer land, and silently rewriting someone's amount is worse than
   // refusing the keystroke (the caller keeps the last committed value).
@@ -66,8 +69,8 @@ export function parseAmountInput(raw: string): number | null {
   return cents;
 }
 
-function formatForEdit(cents: number): string {
-  return cents === 0 ? "" : (cents / 100).toFixed(2);
+function formatForEdit(cents: number, unit: number): string {
+  return cents === 0 ? "" : (cents / 100).toFixed(unit === 1 ? 2 : 0);
 }
 
 export function Amount({
@@ -80,7 +83,8 @@ export function Amount({
   describedBy,
   invalid,
 }: AmountProps) {
-  const [text, setText] = useState(() => formatForEdit(valueCents));
+  const unit = moneyUnit(currency);
+  const [text, setText] = useState(() => formatForEdit(valueCents, unit));
   // Typed in, not merely focused. This field is autofocused the instant the
   // expense sheet opens — which happens *before* the sheet's init effect
   // writes the expense being edited into `valueCents` — so treating focus as
@@ -91,8 +95,8 @@ export function Amount({
   // Follow external value changes (e.g. a parent resetting the form) as long
   // as the user isn't part-way through an amount of their own.
   useEffect(() => {
-    if (!typed.current) setText(formatForEdit(valueCents));
-  }, [valueCents]);
+    if (!typed.current) setText(formatForEdit(valueCents, unit));
+  }, [valueCents, unit]);
 
   return (
     <label className="field">
@@ -110,13 +114,13 @@ export function Amount({
           onFocus={(e) => (e.currentTarget as HTMLInputElement).select()}
           onBlur={() => {
             typed.current = false;
-            setText(formatForEdit(valueCents));
+            setText(formatForEdit(valueCents, unit));
           }}
           onInput={(e) => {
             const raw = (e.currentTarget as HTMLInputElement).value;
             typed.current = true;
             setText(raw);
-            const cents = parseAmountInput(raw);
+            const cents = parseAmountInput(raw, unit);
             if (cents !== null) onChange(cents);
           }}
         />

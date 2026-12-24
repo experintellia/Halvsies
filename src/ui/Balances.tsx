@@ -14,7 +14,12 @@ import {
 import { useDocValue } from "./useDoc";
 import { netBalances } from "../state/balances";
 import { simplifyDebts } from "../state/simplify";
-import { formatMoney, type Member, type Transfer } from "../state/model";
+import {
+  formatMoney,
+  moneyUnit,
+  type Member,
+  type Transfer,
+} from "../state/model";
 import { Avatar } from "./components/Avatar";
 import { Icon } from "./components/Icon";
 import { Row } from "./components/Row";
@@ -48,7 +53,12 @@ export function Balances() {
   const currency = settings.groupCurrency;
   const money = (cents: number) => formatMoney(cents, currency);
   const memberIds = members.map((m) => m.id);
-  const balances = netBalances(expenses, settlements, memberIds);
+  const balances = netBalances(
+    expenses,
+    settlements,
+    memberIds,
+    moneyUnit(currency),
+  );
   const transfers = simplifyDebts(balances);
   const mine = transfers.filter((t) => t.fromId === self || t.toId === self);
   const others = transfers.filter((t) => t.fromId !== self && t.toId !== self);
