@@ -15,6 +15,7 @@ import {
   openNewExpense,
   position,
   sheet,
+  setUpGroup,
   startGroup,
   tab,
 } from "./helpers";
@@ -305,4 +306,32 @@ test("someone removed from the group while a form is open is left out of the exp
   await expect(
     anna.getByText("1 payment settles the whole group."),
   ).toBeVisible();
+});
+
+test("a debt of someone no longer in the group never shows a raw id", async ({
+  page: anna,
+  context,
+}) => {
+  await openAs(anna, "Anna");
+  await setUpGroup(anna);
+  await addVirtualMember(anna, "Grandma");
+  const ben = await context.newPage();
+  const connection = await flakyConnection(ben);
+  await openAs(ben, "Ben");
+  await expect(ben.locator(".app-header")).toContainText("3 people");
+
+  // Ben adds an expense with Grandma before hearing that Anna removed her.
+  await connection.hold();
+  await removeMember(anna, "Grandma");
+  await addExpense(ben, { amount: "90", title: "Boat" });
+  await connection.release();
+
+  for (const page of [anna, ben]) {
+    await tab(page, "Balances");
+    await expect(
+      page.locator(".row:not(.row-static)", { hasText: "€30.00" }).filter({
+        hasText: "Someone",
+      }),
+    ).toHaveCount(1);
+  }
 });

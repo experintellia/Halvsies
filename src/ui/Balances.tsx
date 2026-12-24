@@ -55,7 +55,11 @@ export function Balances() {
   const myCents = self ? (balances[self] ?? 0) : 0;
 
   const memberOf = (id: string): Member =>
-    members.find((m) => m.id === id) ?? { id, name: id, isVirtual: false };
+    members.find((m) => m.id === id) ?? {
+      id,
+      name: "Someone",
+      isVirtual: false,
+    };
   const nameOf = (id: string): string =>
     id === self ? "You" : memberOf(id).name;
   const otherOf = (t: Transfer): string =>
