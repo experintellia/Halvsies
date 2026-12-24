@@ -16,7 +16,18 @@ describe("parseAmountInput", () => {
   });
 
   it("truncates a third decimal instead of rounding up", () => {
-    expect(parseAmountInput("12.999")).toBe(1299);
+    expect(parseAmountInput("0.999")).toBe(99);
+    expect(parseAmountInput("1234.999")).toBe(123499);
+    expect(parseAmountInput("1,234.999")).toBe(123499);
+  });
+
+  it("reads groups of three digits as thousands", () => {
+    expect(parseAmountInput("12,000")).toBe(1200000);
+    expect(parseAmountInput("12.000")).toBe(1200000);
+    expect(parseAmountInput("¥1,500")).toBe(150000);
+    expect(parseAmountInput("1.234.567")).toBe(123456700);
+    expect(parseAmountInput("1.234,56")).toBe(123456);
+    expect(parseAmountInput("1,234,567.89")).toBe(123456789);
   });
 
   // Thousands separators next to a decimal part, as pasted from a bank or a

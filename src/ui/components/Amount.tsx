@@ -19,7 +19,8 @@ export interface AmountProps {
 
 /**
  * Parses user-typed amount text into integer cents. Accepts "," or "." as the
- * decimal separator, strips currency symbols/spaces, truncates (never rounds
+ * decimal separator (or as thousands, before groups of exactly three digits),
+ * strips currency symbols/spaces, truncates (never rounds
  * up) beyond 2 decimals, rejects negative amounts, and never returns NaN.
  * Returns `null` for input that isn't a parseable amount (caller should keep
  * the previously committed value); returns 0 for an empty string.
@@ -30,7 +31,12 @@ export function parseAmountInput(raw: string): number | null {
 
   // Abbreviations go with their dot ("Rs.500", "12.50 kr."), or it would be
   // read as the decimal separator.
-  const s = trimmed.replace(/\p{L}+\.?/gu, "").replace(/[^0-9.,-]/g, "");
+  let s = trimmed.replace(/\p{L}+\.?/gu, "").replace(/[^0-9.,-]/g, "");
+  // "12,000" and "1.234.567" are thousands, not decimals: nobody types three
+  // decimals of money. Not after a leading 0 or four digits ("0.125").
+  if (/^[1-9]\d{0,2}([.,])\d{3}(\1\d{3})*$/.test(s)) {
+    s = s.replace(/[.,]/g, "");
+  }
   if (s === "" || s.indexOf("-") !== -1) return null; // no negative amounts
 
   const sepIdx = Math.max(s.lastIndexOf("."), s.lastIndexOf(","));

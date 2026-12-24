@@ -35,6 +35,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   charged by it.
 - A payment gets the date where you are, not the UTC date.
 - Importing payment details no longer loses the note to payers.
+- "12,000" and "12.000" are read as twelve thousand, not 12.00.
 - Amounts pasted with a currency abbreviation ("Rs.500", "12.50 kr.") are read
   correctly.
 - Splitting a few cents by very different shares never gives someone a negative
